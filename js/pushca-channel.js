@@ -21,8 +21,9 @@ const PushcaChannel = (() => {
         }
     }
 
-    function avatarOf(client) {
-        return (client && parseAvatar(client.deviceId)) || Avatar.HUMAN_MANAGER;
+    // `fallback` is the avatar of a client that announces none
+    function avatarOf(client, fallback = Avatar.HUMAN_MANAGER) {
+        return (client && parseAvatar(client.deviceId)) || fallback;
     }
 
     function createMember(workSpaceId, accountId, applicationId, avatar) {
@@ -34,6 +35,13 @@ const PushcaChannel = (() => {
 
     function channelNotFound(channelId) {
         return Object.assign(new Error(`Room ${channelId} does not exist`), {code: CHANNEL_NOT_FOUND});
+    }
+
+    // join() of a channel the account is not a member of, when not allowed to add it
+    const NOT_A_MEMBER = 'NOT_A_MEMBER';
+
+    function notAMember(channelId) {
+        return Object.assign(new Error(`Not a member of room ${channelId}`), {code: NOT_A_MEMBER});
     }
 
     // PushcaClient channel commands log failures and return null/false; parsing can also throw.
@@ -82,9 +90,13 @@ const PushcaChannel = (() => {
 
         // Adds the account to the channel unless it is a member already. A missing channel is created only with
         // allowCreate; otherwise join() rejects with code CHANNEL_NOT_FOUND and sends nothing that could create it.
-        async join({allowCreate = false} = {}) {
+        // Without addMember (members are added by someone else) a non-member is rejected with code NOT_A_MEMBER.
+        async join({allowCreate = false, addMember = true} = {}) {
             if (await this.loadInfo()) {
                 return {created: false, joined: false};
+            }
+            if (!addMember) {
+                throw notAMember(this.channel.id);
             }
             const publicInfo = await request(() => PushcaClient.getChannelsPublicInfo([this.channel.id]),
                 'Could not look up the channel');
@@ -262,5 +274,5 @@ const PushcaChannel = (() => {
         return session;
     }
 
-    return {Avatar, EventType, CHANNEL_NOT_FOUND, avatarOf, createMember, open};
+    return {Avatar, EventType, CHANNEL_NOT_FOUND, NOT_A_MEMBER, avatarOf, createMember, open};
 })();

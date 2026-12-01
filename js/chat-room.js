@@ -1,7 +1,15 @@
 // Chat room page: connects to Pushca as ?accountId=, joins ?channelId= and renders the conversation. A room given in
-// the link is never created: a missing one is reported. Only a new room entered in the setup dialog is created. ?avatar=ai-agent|human-manager (or ai|human) picks the avatar, human manager by default.
-// ?workspaceId= picks the Pushca workspace (secure-chat by default): a room only admits members of its own workspace,
-// e.g. comagents agent sessions use comagents-secure-chat.
+// the link is never created: a missing one is reported. Only a new room entered in the setup dialog is created.
+// ?avatar=ai-agent|human-manager (or ai|human) picks the avatar, human manager by default (AI agent in a comagents
+// session link that names its ?accountId=).
+// ?workspaceId= picks the Pushca workspace (secure-chat by default): a room only admits members of its own workspace.
+// ?comagentsSessionId= (instead of ?channelId=) opens a comagents agent session room in the comagents-realm workspace;
+// ?viewType=q_and_a|logs (logs by default) picks which of the session's rooms. A session room is titled by its view
+// and captioned by its session id, shows no empty-room hint, its tab is titled Comagents thread; a Q&A room copies
+// every sent message to the session's logs room; a logs room is read-only: no composer. The page never adds members
+// to session rooms (the comagents backend does): a non-member is told so. A session room has no invite link, and its
+// setup dialog asks only for the account id: no room id, the avatar is the link's. A sender or member that announces
+// no avatar is shown as an AI agent there. A ?channelId= link is always a plain room.
 // Channel commands, history and member presence live in pushca-channel.js. The socket URL comes from the Pushca
 // REST open-connection endpoint (not the public WebSocket sign-in), and this page reconnects the same way.
 (() => {
@@ -10,6 +18,12 @@
     const OPEN_CONNECTION_URL = 'https://secure.fileshare.ovh/pushca/open-connection';
     const RECONNECT_DELAYS_MS = Object.freeze([1000, 2000, 5000, 10000, 30000]);
     const DEFAULT_WORKSPACE_ID = 'secure-chat';
+    const COMAGENTS_WORKSPACE_ID = 'comagents-realm';
+    const COMAGENTS_ROOM_PREFIX = 'comagents_agent_session_';
+    // values are also the room id infix: comagents_agent_session_<viewType>_<sessionId>
+    const ViewType = Object.freeze({Q_AND_A: 'q_and_a', LOGS: 'logs'});
+    const VIEW_TITLES = Object.freeze({[ViewType.Q_AND_A]: 'AGENT SESSION Q&A', [ViewType.LOGS]: 'AGENT SESSION LOGS'});
+    const SESSION_TAB_TITLE = 'Comagents thread';
     const APPLICATION_ID = 'CHAT_ROOM';
     const MAX_ID_LENGTH = 128;
     const GROUP_WINDOW_MS = 5 * 60 * 1000;
@@ -33,6 +47,7 @@
     });
 
     const ui = Object.freeze({
+        title: document.getElementById('chatTitle'),
         channelCaption: document.getElementById('channelCaption'),
         status: document.getElementById('connectionStatus'),
         statusText: document.getElementById('connectionStatusText'),
@@ -49,27 +64,37 @@
         jumpBtn: document.getElementById('jumpLatestBtn'),
         jumpText: document.getElementById('jumpLatestText'),
         composer: document.getElementById('composer'),
+        composerFooter: document.getElementById('composerFooter'),
         input: document.getElementById('messageInput'),
         sendBtn: document.getElementById('sendBtn'),
         selfAvatar: document.getElementById('selfAvatar'),
         charCount: document.getElementById('charCount'),
         setupDialog: document.getElementById('setupDialog'),
         setupForm: document.getElementById('setupForm'),
+        setupRoomField: document.getElementById('setupRoomField'),
         setupChannelId: document.getElementById('setupChannelId'),
         generateRoomIdBtn: document.getElementById('generateRoomIdBtn'),
         setupAccountId: document.getElementById('setupAccountId'),
+        setupAvatars: document.getElementById('setupAvatars'),
         toast: document.getElementById('toast')
     });
 
     const rawText = new WeakMap(); // message element -> original text, for copy and retry
+    const delivered = new WeakMap(); // pending message element -> its send result, while the logs copy is missing
     const pendingBodies = new Set(); // bodies waiting for the long-message check
     const timeFormat = new Intl.DateTimeFormat(undefined, {hour: '2-digit', minute: '2-digit'});
     const dateTimeFormat = new Intl.DateTimeFormat(undefined, {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'});
     const fullFormat = new Intl.DateTimeFormat(undefined, {dateStyle: 'full', timeStyle: 'medium'});
-    const baseTitle = document.title;
+    let baseTitle = document.title; // SESSION_TAB_TITLE in a comagents session room
+    let pageTitle = baseTitle; // tab title while nothing is unread
     const enterSends = !window.matchMedia('(pointer: coarse)').matches;
 
     let session = null;
+    let sessionView = null; // ViewType of a comagents session room, null for any other room
+    let sessionCaption = null; // the session id, shown instead of the room name in a comagents session room
+    let unknownAvatar = Avatar.HUMAN_MANAGER; // of a sender or member that announces none; AI agent in a session room
+    let logsCopy = null; // the session's logs room in a comagents Q&A room: sent messages are copied there
+    let logsJoined = false;
     let joined = false;
     // true only for a new room entered in the setup dialog; a room from the link must already exist
     let allowCreate = false;
@@ -91,22 +116,52 @@
         return value.length > 0 && value.length <= MAX_ID_LENGTH && !/[\u0000-\u001f\u007f]/.test(value) ? value : '';
     }
 
+    function sessionRoomId(viewType, sessionId) {
+        return sessionId ? validId(`${COMAGENTS_ROOM_PREFIX}${viewType}_${sessionId}`) : '';
+    }
+
     function readParams() {
         const params = new URLSearchParams(window.location.search);
         const text = name => (params.get(name) || '').trim();
         const avatar = text('avatar').toLowerCase();
+        // any non-empty comagentsSessionId makes a session link; an invalid one leaves its room unset
+        const sessionId = text('comagentsSessionId');
+        const viewType = text('viewType').toLowerCase() === ViewType.Q_AND_A ? ViewType.Q_AND_A : ViewType.LOGS;
         return {
-            workspaceId: validId(text('workspaceId')) || DEFAULT_WORKSPACE_ID,
-            channelId: validId(text('channelId')),
+            sessionId: validId(sessionId),
+            sessionView: sessionId ? viewType : null,
+            workspaceId: sessionId ? COMAGENTS_WORKSPACE_ID : validId(text('workspaceId')) || DEFAULT_WORKSPACE_ID,
+            channelId: sessionId ? sessionRoomId(viewType, validId(sessionId)) : validId(text('channelId')),
             accountId: validId(text('accountId')),
-            avatar: AVATAR_ALIASES[avatar] || (Object.values(Avatar).includes(avatar) ? avatar : Avatar.HUMAN_MANAGER)
+            // without an account id the person signs in through the setup dialog: a human manager by default
+            avatar: AVATAR_ALIASES[avatar] || (Object.values(Avatar).includes(avatar) ? avatar
+                : sessionId && text('accountId') ? Avatar.AI_AGENT : Avatar.HUMAN_MANAGER)
         };
+    }
+
+    // The setup dialog's room and the link that reopens it. A session link keeps its room and avatar: only the account
+    // id is entered.
+    function setupChoice(params, {channelId, accountId, avatar}) {
+        if (params.sessionView) {
+            const query = new URLSearchParams({
+                comagentsSessionId: params.sessionId, viewType: params.sessionView, accountId, avatar: params.avatar
+            });
+            return {chosen: {...params, accountId}, query};
+        }
+        const chosen = {...params, channelId: channelId || crypto.randomUUID(), accountId, avatar};
+        const query = new URLSearchParams({channelId: chosen.channelId, accountId, avatar});
+        // keeps a non-default workspace from the link the dialog was opened with
+        if (params.workspaceId !== DEFAULT_WORKSPACE_ID) {
+            query.set('workspaceId', params.workspaceId);
+        }
+        return {chosen, query};
     }
 
     function showSetup(params) {
         ui.setupChannelId.value = params.channelId;
         ui.setupAccountId.value = params.accountId;
         ui.setupForm.elements.avatar.value = params.avatar;
+        ui.setupRoomField.hidden = ui.setupAvatars.disabled = params.sessionView !== null;
         ui.setupDialog.hidden = false;
         ui.channelCaption.textContent = 'Not connected';
         setStatus('offline');
@@ -122,17 +177,11 @@
                 ui.setupAccountId.focus();
                 return;
             }
-            const chosen = {
-                ...params,
-                channelId: validId(ui.setupChannelId.value.trim()) || crypto.randomUUID(),
+            const {chosen, query} = setupChoice(params, {
+                channelId: validId(ui.setupChannelId.value.trim()),
                 accountId,
                 avatar: ui.setupForm.elements.avatar.value
-            };
-            const query = new URLSearchParams({channelId: chosen.channelId, accountId, avatar: chosen.avatar});
-            // keeps a non-default workspace from the link the dialog was opened with
-            if (params.workspaceId !== DEFAULT_WORKSPACE_ID) {
-                query.set('workspaceId', params.workspaceId);
-            }
+            });
             // no reload: a reloaded page would treat the room as given in the link, which must already exist
             window.history.replaceState(null, '', `?${query}`);
             ui.setupDialog.hidden = true;
@@ -284,7 +333,7 @@
 
     function buildMessage(message) {
         const text = messageText(message.body);
-        const avatar = PushcaChannel.avatarOf(message.sender);
+        const avatar = PushcaChannel.avatarOf(message.sender, unknownAvatar);
         const accountId = message.sender ? message.sender.accountId : 'unknown';
         const article = element('article', 'chat-message');
         article.classList.toggle('is-own', session.isMine(message.sender));
@@ -353,7 +402,7 @@
     }
 
     function refreshEmptyState() {
-        ui.empty.hidden = !joined || ui.messages.querySelector('.chat-message') !== null;
+        ui.empty.hidden = sessionView !== null || !joined || ui.messages.querySelector('.chat-message') !== null;
     }
 
     function isNearBottom() {
@@ -452,7 +501,7 @@
         ui.membersBtn.setAttribute('aria-label', `Room members: ${members.length}, ${online} online`);
         ui.membersBtn.title = `${members.length} members, ${online} online`;
         ui.membersList.replaceChildren(...sorted.map(member => {
-            const avatar = member.avatar || Avatar.HUMAN_MANAGER;
+            const avatar = member.avatar || unknownAvatar;
             const item = element('li', 'chat-member');
             item.classList.toggle('is-active', member.active);
             const picture = avatarElement(avatar);
@@ -488,7 +537,7 @@
         ui.input.style.height = `${ui.input.scrollHeight}px`;
     }
 
-    function setPendingState(article, state) {
+    function setPendingState(article, state, failure = 'Not sent.') {
         article.classList.toggle('is-pending', state === 'sending');
         article.classList.toggle('is-failed', state === 'failed');
         const line = article.querySelector('.chat-message-state') || element('div', 'chat-message-state');
@@ -501,15 +550,29 @@
             const discard = element('button', '', 'Discard');
             discard.type = 'button';
             discard.dataset.action = 'discard';
-            line.replaceChildren('Not sent.', retry, discard);
+            line.replaceChildren(failure, retry, discard);
         }
         article.querySelector('.chat-message-main').append(line);
     }
 
+    // The logs room is joined on the first copy and never created.
+    async function copyToLogs(text) {
+        if (!logsJoined) {
+            await logsCopy.join({addMember: false});
+            logsJoined = true;
+        }
+        await logsCopy.send(text);
+    }
+
+    // A message already sent whose logs copy failed keeps its send result: Retry sends only the missing copy.
     async function deliver(article) {
         setPendingState(article, 'sending');
         try {
-            const {message, echoed} = await session.send(rawText.get(article));
+            const result = delivered.get(article) || await session.send(rawText.get(article));
+            delivered.set(article, result);
+            if (logsCopy) await copyToLogs(rawText.get(article));
+            delivered.delete(article);
+            const {message, echoed} = result;
             if (echoed) {
                 const next = article.nextElementSibling;
                 article.remove();
@@ -525,7 +588,7 @@
             }
         } catch (error) {
             console.error(error);
-            setPendingState(article, 'failed');
+            setPendingState(article, 'failed', delivered.has(article) ? 'Not copied to the session logs.' : 'Not sent.');
         }
     }
 
@@ -563,9 +626,9 @@
 
     async function runSync() {
         if (!joined) {
-            const result = await session.join({allowCreate});
+            const result = await session.join({allowCreate, addMember: !sessionView});
             joined = true;
-            ui.channelCaption.textContent = `# ${session.channel.name}`;
+            ui.channelCaption.textContent = roomCaption(session.channel.name);
             if (result.created) {
                 addSystemNote(`Room “${session.channel.name}” was created`);
             } else if (result.joined) {
@@ -591,6 +654,10 @@
                 .catch(error => {
                     if (error.code === PushcaChannel.CHANNEL_NOT_FOUND) {
                         roomNotFound();
+                        return;
+                    }
+                    if (error.code === PushcaChannel.NOT_A_MEMBER) {
+                        notAMember();
                         return;
                     }
                     console.error(error);
@@ -649,11 +716,22 @@
         }
     }
 
+    function roomCaption(name) {
+        return `# ${sessionCaption || name}`;
+    }
+
     // nothing to retry: the room has to be created by its owner first
     function roomNotFound() {
-        ui.channelCaption.textContent = `# ${session.channel.id} · not found`;
+        ui.channelCaption.textContent = `${roomCaption(session.channel.id)} · not found`;
         addSystemNote(`Room “${session.channel.id}” does not exist. Check the link, or ask its owner to create it.`);
         showToast('This room does not exist', true);
+    }
+
+    // nothing to retry either: session room members are added by the comagents backend, never by this page
+    function notAMember() {
+        ui.channelCaption.textContent = `${roomCaption(session.channel.id)} · no access`;
+        addSystemNote(`${session.member.accountId} is not a member of this room.`);
+        showToast('You are not a member of this room', true);
     }
 
     function start(params, createMissingRoom = false) {
@@ -663,11 +741,24 @@
             onMessage: renderLive,
             onMembersChange: renderMembers
         });
-        document.title = `${params.channelId} · ${baseTitle}`;
-        ui.channelCaption.textContent = `# ${params.channelId}`;
+        sessionView = params.sessionView;
+        sessionCaption = sessionView ? params.sessionId : null;
+        unknownAvatar = sessionView ? Avatar.AI_AGENT : Avatar.HUMAN_MANAGER;
+        if (sessionView === ViewType.Q_AND_A) {
+            logsCopy = PushcaChannel.open(sessionRoomId(ViewType.LOGS, params.sessionId), member);
+        }
+        if (sessionView) {
+            baseTitle = SESSION_TAB_TITLE;
+            ui.title.textContent = VIEW_TITLES[sessionView];
+        }
+        pageTitle = sessionView ? baseTitle : `${params.channelId} · ${baseTitle}`;
+        document.title = pageTitle;
+        ui.channelCaption.textContent = roomCaption(params.channelId);
         ui.channelCaption.title = `Room ${params.channelId} · signed in as ${params.accountId}`;
         ui.selfAvatar.replaceWith(Object.assign(avatarElement(params.avatar), {id: 'selfAvatar'}));
         ui.input.placeholder = `Message as ${params.accountId}…`;
+        ui.composer.hidden = ui.composerFooter.hidden = sessionView === ViewType.LOGS;
+        ui.copyInviteBtn.hidden = sessionView !== null;
         renderMembers(session.memberList());
 
         PushcaClient.onOpenHandler = () => {
@@ -754,7 +845,7 @@
     document.addEventListener('visibilitychange', () => {
         if (!document.hidden && unread > 0) {
             unread = 0;
-            document.title = session ? `${session.channel.id} · ${baseTitle}` : baseTitle;
+            document.title = pageTitle;
             scheduleMarkRead();
         }
     });
@@ -771,7 +862,10 @@
 
     const params = readParams();
     if (!enterSends) ui.input.enterKeyHint = 'enter';
-    if (!params.channelId || !params.accountId) {
+    if (params.sessionView && !params.channelId) {
+        ui.channelCaption.textContent = 'Invalid session link';
+        setStatus('offline');
+    } else if (!params.channelId || !params.accountId) {
         showSetup(params);
     } else {
         start(params);

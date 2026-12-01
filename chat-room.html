@@ -52,7 +52,7 @@
                 <svg class="transfer-icon" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H11l-5 4v-4h0.5A2.5 2.5 0 0 1 4 13.5v-8Z"/><path d="M8.5 8h7m-7 3.5h4.5"/></svg>
             </span>
             <div class="chat-title">
-                <h1>SECURE CHAT ROOM</h1>
+                <h1 id="chatTitle">SECURE CHAT ROOM</h1>
                 <span id="channelCaption" class="eyebrow chat-channel">Connecting…</span>
             </div>
         </div>
@@ -110,7 +110,7 @@
             <svg class="transfer-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12 20 4l-4 16-4-6.5L4 12Z"/><path d="m12 13.5 8-9.5"/></svg>
         </button>
     </form>
-    <div class="chat-composer-hint">
+    <div id="composerFooter" class="chat-composer-hint">
         <span id="composerHint">Enter to send · Shift+Enter for a new line</span>
         <span id="charCount" class="chat-char-count"></span>
     </div>
@@ -119,7 +119,7 @@
 <div id="setupDialog" class="chat-setup" role="dialog" aria-modal="true" aria-labelledby="setupTitle" hidden>
     <form id="setupForm" class="chat-setup-card">
         <h2 id="setupTitle">Join a chat room or create a new one</h2>
-        <div class="chat-field">
+        <div id="setupRoomField" class="chat-field">
             <label for="setupChannelId">Room identifier</label>
             <div class="host-input-row">
                 <input id="setupChannelId" class="fancy-input" type="text" maxlength="128"
@@ -135,7 +135,7 @@
             <input id="setupAccountId" class="fancy-input" type="text" maxlength="128" required
                    placeholder="e.g. Anna from support">
         </label>
-        <fieldset class="chat-avatar-options">
+        <fieldset id="setupAvatars" class="chat-avatar-options">
             <legend>Avatar</legend>
             <label class="chat-avatar-option">
                 <input class="visually-hidden" type="radio" name="avatar" value="human-manager" checked>
@@ -156,6 +156,6 @@
 </body>
 
 <script src="js/pushca.min.js?v=remote-call-12"></script>
-<script src="js/pushca-channel.js?v=chat-room-1"></script>
-<script src="js/chat-room.js?v=chat-room-3"></script>
+<script src="js/pushca-channel.js?v=chat-room-3"></script>
+<script src="js/chat-room.js?v=chat-room-16"></script>
 </html>

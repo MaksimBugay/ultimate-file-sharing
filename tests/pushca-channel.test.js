@@ -125,6 +125,23 @@ test('an existing channel is joined without being allowed to create one', async 
   assert.ok(p.server.channels.get('room-1').members.has('anna'));
 });
 
+test('without addMember a non-member is rejected and never added', async () => {
+  const p = page();
+  p.server.create('room-1', 'Support', ['bot']);
+  await assert.rejects(p.session.join({ addMember: false }), error => error.code === p.PushcaChannel.NOT_A_MEMBER
+    && /Not a member of room room-1/.test(error.message));
+  assert.ok(!commandNames(p.server).includes('ADD_MEMBERS_TO_CHANNEL'));
+  assert.ok(!p.server.channels.get('room-1').members.has('anna'));
+});
+
+test('without addMember a member joins as usual', async () => {
+  const p = page();
+  p.server.create('room-1', 'Support', ['anna', 'bot']);
+  same({ ...await p.session.join({ addMember: false }) }, { created: false, joined: false });
+  assert.ok(!commandNames(p.server).includes('ADD_MEMBERS_TO_CHANNEL'));
+  assert.equal(p.session.channel.name, 'Support');
+});
+
 test('a member is not added again', async () => {
   const p = page();
   p.server.create('room-1', 'Support', ['anna', 'bot']);
@@ -224,6 +241,11 @@ test('avatar defaults to human manager for unknown or missing device details', (
   assert.equal(p.PushcaChannel.avatarOf({ deviceId: 'plain-device' }), 'human-manager');
   assert.equal(p.PushcaChannel.avatarOf({ deviceId: JSON.stringify({ avatarCode: 'robot' }) }), 'human-manager');
   assert.equal(p.PushcaChannel.avatarOf(null), 'human-manager');
+  // a page can pick another avatar for clients that announce none
+  assert.equal(p.PushcaChannel.avatarOf({ deviceId: 'plain-device' }, 'ai-agent'), 'ai-agent');
+  assert.equal(p.PushcaChannel.avatarOf(null, 'ai-agent'), 'ai-agent');
+  assert.equal(p.PushcaChannel.avatarOf({ deviceId: JSON.stringify({ avatarCode: 'human-manager' }) }, 'ai-agent'),
+    'human-manager');
   assert.equal(p.PushcaChannel.avatarOf(p.member), 'ai-agent');
 });
 
