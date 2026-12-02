@@ -212,6 +212,28 @@ body.chat-page {
 }
 .chat-message-body a { color: #a7c7ff; text-underline-offset: 3px; }
 .chat-message-body a:hover { color: #d8e5f5; }
+.chat-context {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    background: #0c1729;
+}
+.chat-context th,
+.chat-context td {
+    padding: 6px 10px;
+    border: 1px solid #2a3f5c;
+    text-align: left;
+    vertical-align: top;
+}
+.chat-context thead th { background: #122036; }
+.chat-context thead th:first-child { width: 32%; }
+.chat-context tbody th { font-weight: 500; }
+.chat-context-copy {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+}
+.chat-context-copy button { flex-shrink: 0; }
 .chat-message-body code {
     padding: 1px 5px;
     border: 1px solid #2a3f5c;

@@ -127,7 +127,7 @@ test('a message the Q&A room did not accept is not sent', async () => {
 
 // Runs the page's messageText(), which gives the text a message is shown and copied with.
 function messageText(body, prefix = '', abortPrefix = '') {
-  const from = source.indexOf('    // the text shown and copied');
+  const from = source.indexOf('    function messageText(');
   const to = source.indexOf('    // ---------- message list');
   assert.ok(from >= 0 && to > from, 'messageText not found in chat-room.js');
   const context = vm.createContext({ messagePrefix: prefix, abortToolsPrefix: abortPrefix });

@@ -82,7 +82,7 @@
         toast: document.getElementById('toast')
     });
 
-    const rawText = new WeakMap(); // message element -> displayed text, for copying
+    const rawText = new WeakMap(); // message element -> original text without the injection prefix, for copying
     const outgoingText = new WeakMap(); // pending message element -> text to send, including any injection prefix
     const delivered = new WeakMap(); // pending message element -> its send result, while the logs copy is missing
     const pendingBodies = new Set(); // bodies waiting for the long-message check
@@ -266,9 +266,7 @@
 
     // ---------- message text ----------
 
-    function appendLink(parent, url) {
-        const trailing = (url.match(TRAILING_PUNCTUATION) || [''])[0];
-        const href = trailing ? url.slice(0, -trailing.length) : url;
+    function appendWebLink(parent, href) {
         let parsed = null;
         try {
             parsed = new URL(href);
@@ -284,6 +282,11 @@
         } else {
             parent.append(href);
         }
+    }
+
+    function appendLink(parent, url) {
+        const trailing = (url.match(TRAILING_PUNCTUATION) || [''])[0];
+        appendWebLink(parent, trailing ? url.slice(0, -trailing.length) : url);
         if (trailing) parent.append(trailing);
     }
 
@@ -311,8 +314,51 @@
         return block;
     }
 
-    // Plain text with line breaks kept by CSS; fenced code blocks, inline code and http(s) links are recognised.
+    function readAgentContext(text) {
+        if (!text.trimStart().startsWith('{')) return null;
+        try {
+            const {items} = JSON.parse(text);
+            return Array.isArray(items) && items.every(item => item
+                && ['STRING', 'FILE', 'GITHUB_REPOSITORY'].includes(item.type)
+                && typeof item.name === 'string'
+                && typeof item.value === 'string'
+                && (item.description == null || typeof item.description === 'string')) ? items : null;
+        } catch {
+            return null;
+        }
+    }
+
+    function renderAgentContext(items) {
+        const table = element('table', 'chat-context');
+        const header = table.createTHead().insertRow();
+        for (const title of ['Description', 'Value']) {
+            const heading = element('th', '', title);
+            heading.scope = 'col';
+            header.append(heading);
+        }
+
+        const rows = table.createTBody();
+        for (const item of items) {
+            const row = rows.insertRow();
+            const description = element('th', '', item.description?.trim() || item.name);
+            description.scope = 'row';
+            const value = element('td');
+            row.append(description, value);
+            if (item.type === 'STRING') {
+                const content = element('div', 'chat-context-copy');
+                content.append(element('span', '', item.value), iconButton('copy-context-value', 'Copy value', ICONS.copy));
+                value.append(content);
+            } else {
+                appendWebLink(value, item.value);
+            }
+        }
+        return table;
+    }
+
     function renderBody(text) {
+        const items = readAgentContext(text);
+        if (items) return renderAgentContext(items);
+
         const fragment = document.createDocumentFragment();
         let last = 0;
         for (const match of text.matchAll(FENCE)) {
@@ -325,7 +371,7 @@
         return fragment;
     }
 
-    // the text shown and copied: without the agent injection prefix of a logs room message
+    // The text used for rendering and copying, with any logs room injection prefix removed.
     function messageText(body) {
         if (typeof body === 'string') {
             if (messagePrefix && body.startsWith(messagePrefix)) return body.slice(messagePrefix.length);
@@ -804,6 +850,9 @@
                 break;
             case 'copy-code':
                 void copyText(button.closest('.chat-code').querySelector('pre').textContent, button);
+                break;
+            case 'copy-context-value':
+                void copyText(button.previousElementSibling.textContent, button);
                 break;
             case 'expand':
                 toggleExpand(button);
