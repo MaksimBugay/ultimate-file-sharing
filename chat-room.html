@@ -8,7 +8,7 @@
     <meta name="description" content="Secure real-time chat room for managers and AI agents">
     <meta name="robots" content="noindex">
     <link rel="stylesheet" href="css/file-transfer-embedded-theme.css?v=footer-hint-3">
-    <link rel="stylesheet" href="css/chat-room.css?v=chat-room-6">
+    <link rel="stylesheet" href="css/chat-room.css?v=chat-room-8">
     <meta name="theme-color" content="#0d1420">
 
     <link rel="icon" type="image/png" sizes="32x32" href="images/file-sharing32.png">
@@ -110,7 +110,11 @@
             <svg class="transfer-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12 20 4l-4 16-4-6.5L4 12Z"/><path d="m12 13.5 8-9.5"/></svg>
         </button>
     </form>
-    <div id="composerFooter" class="chat-composer-hint">
+    <div class="chat-composer-hint">
+        <label id="abortRunningToolsOption" class="chat-abort-tools" hidden>
+            <input id="abortRunningTools" type="checkbox" form="composer">
+            Abort running tools
+        </label>
         <span id="composerHint">Enter to send · Shift+Enter for a new line</span>
         <span id="charCount" class="chat-char-count"></span>
     </div>
@@ -157,5 +161,5 @@
 
 <script src="js/pushca.min.js?v=remote-call-12"></script>
 <script src="js/pushca-channel.js?v=chat-room-3"></script>
-<script src="js/chat-room.js?v=chat-room-16"></script>
+<script src="js/chat-room.js?v=chat-room-19"></script>
 </html>

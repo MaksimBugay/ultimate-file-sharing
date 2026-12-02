@@ -6,7 +6,9 @@
 // ?comagentsSessionId= (instead of ?channelId=) opens a comagents agent session room in the comagents-realm workspace;
 // ?viewType=q_and_a|logs (logs by default) picks which of the session's rooms. A session room is titled by its view
 // and captioned by its session id, shows no empty-room hint, its tab is titled Comagents thread; a Q&A room copies
-// every sent message to the session's logs room; a logs room is read-only: no composer. The page never adds members
+// every sent message to the session's logs room and focuses the composer; a message sent in a logs room starts with
+// /inject-into-agent-session_<sessionId> or /abort-running-tools-and-inject-into-agent-session_<sessionId>
+// (a space before the text). The prefix is hidden in the conversation. The page never adds members
 // to session rooms (the comagents backend does): a non-member is told so. A session room has no invite link, and its
 // setup dialog asks only for the account id: no room id, the avatar is the link's. A sender or member that announces
 // no avatar is shown as an AI agent there. A ?channelId= link is always a plain room.
@@ -64,7 +66,8 @@
         jumpBtn: document.getElementById('jumpLatestBtn'),
         jumpText: document.getElementById('jumpLatestText'),
         composer: document.getElementById('composer'),
-        composerFooter: document.getElementById('composerFooter'),
+        abortRunningToolsOption: document.getElementById('abortRunningToolsOption'),
+        abortRunningTools: document.getElementById('abortRunningTools'),
         input: document.getElementById('messageInput'),
         sendBtn: document.getElementById('sendBtn'),
         selfAvatar: document.getElementById('selfAvatar'),
@@ -79,7 +82,8 @@
         toast: document.getElementById('toast')
     });
 
-    const rawText = new WeakMap(); // message element -> original text, for copy and retry
+    const rawText = new WeakMap(); // message element -> displayed text, for copying
+    const outgoingText = new WeakMap(); // pending message element -> text to send, including any injection prefix
     const delivered = new WeakMap(); // pending message element -> its send result, while the logs copy is missing
     const pendingBodies = new Set(); // bodies waiting for the long-message check
     const timeFormat = new Intl.DateTimeFormat(undefined, {hour: '2-digit', minute: '2-digit'});
@@ -95,6 +99,8 @@
     let unknownAvatar = Avatar.HUMAN_MANAGER; // of a sender or member that announces none; AI agent in a session room
     let logsCopy = null; // the session's logs room in a comagents Q&A room: sent messages are copied there
     let logsJoined = false;
+    let messagePrefix = ''; // the agent injection command in a comagents logs room
+    let abortToolsPrefix = ''; // the injection command that also aborts running tools
     let joined = false;
     // true only for a new room entered in the setup dialog; a room from the link must already exist
     let allowCreate = false;
@@ -319,8 +325,13 @@
         return fragment;
     }
 
+    // the text shown and copied: without the agent injection prefix of a logs room message
     function messageText(body) {
-        if (typeof body === 'string') return body;
+        if (typeof body === 'string') {
+            if (messagePrefix && body.startsWith(messagePrefix)) return body.slice(messagePrefix.length);
+            if (abortToolsPrefix && body.startsWith(abortToolsPrefix)) return body.slice(abortToolsPrefix.length);
+            return body;
+        }
         return body === null || body === undefined ? '' : JSON.stringify(body, null, 2);
     }
 
@@ -568,9 +579,10 @@
     async function deliver(article) {
         setPendingState(article, 'sending');
         try {
-            const result = delivered.get(article) || await session.send(rawText.get(article));
+            const text = outgoingText.get(article);
+            const result = delivered.get(article) || await session.send(text);
             delivered.set(article, result);
-            if (logsCopy) await copyToLogs(rawText.get(article));
+            if (logsCopy) await copyToLogs(text);
             delivered.delete(article);
             const {message, echoed} = result;
             if (echoed) {
@@ -594,12 +606,14 @@
 
     function sendDraft() {
         if (!canSend()) return;
-        const text = ui.input.value;
+        const prefix = ui.abortRunningTools.checked ? abortToolsPrefix : messagePrefix;
+        const text = prefix + ui.input.value;
         ui.input.value = '';
         autosize();
         refreshComposer();
         const draft = new ChannelMessage(session.member, session.channel.id, null, null, Date.now(), text, []);
         const article = buildMessage(draft);
+        outgoingText.set(article, text);
         delete article.dataset.id; // not known until Pushca answers
         insertItem(article, draft.sendTime);
         scrollToLatest();
@@ -757,8 +771,13 @@
         ui.channelCaption.title = `Room ${params.channelId} · signed in as ${params.accountId}`;
         ui.selfAvatar.replaceWith(Object.assign(avatarElement(params.avatar), {id: 'selfAvatar'}));
         ui.input.placeholder = `Message as ${params.accountId}…`;
-        ui.composer.hidden = ui.composerFooter.hidden = sessionView === ViewType.LOGS;
+        const canInject = sessionView === ViewType.LOGS && Boolean(params.sessionId);
+        messagePrefix = canInject ? `/inject-into-agent-session_${params.sessionId} ` : '';
+        abortToolsPrefix = canInject ? `/abort-running-tools-and-inject-into-agent-session_${params.sessionId} ` : '';
+        ui.abortRunningToolsOption.hidden = !canInject;
+        ui.abortRunningTools.checked = false;
         ui.copyInviteBtn.hidden = sessionView !== null;
+        if (sessionView === ViewType.Q_AND_A) ui.input.focus();
         renderMembers(session.memberList());
 
         PushcaClient.onOpenHandler = () => {

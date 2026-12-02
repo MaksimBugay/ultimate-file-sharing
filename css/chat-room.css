@@ -411,13 +411,21 @@ body.chat-page {
 .chat-composer-hint {
     display: flex;
     flex-shrink: 0;
-    justify-content: space-between;
+    align-items: center;
     gap: 12px;
     padding: 6px 8px 0;
     color: #8fa6c3;
     font-size: .66rem;
 }
-.chat-char-count { font-variant-numeric: tabular-nums; }
+.chat-abort-tools {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.chat-abort-tools input { margin: 0; accent-color: #3977d5; }
+.chat-char-count { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
 
 .chat-setup {
     position: fixed;
