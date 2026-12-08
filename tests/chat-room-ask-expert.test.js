@@ -1,0 +1,78 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const source = fs.readFileSync(require.resolve('../js/chat-room.js'), 'utf8');
+const start = source.indexOf('    // The agent of this logs room');
+const end = source.indexOf('    // ---------- connection ----------');
+assert.ok(start >= 0 && end > start, 'Ask-expert functions not found in chat-room.js');
+const paramsStart = source.indexOf('    function validId(value)');
+const paramsEnd = source.indexOf('    // The setup dialog');
+assert.ok(paramsStart >= 0 && paramsEnd > paramsStart, 'URL parameter functions not found in chat-room.js');
+const constants = ['ASK_EXPERT_PREFIX', 'ViewType', 'DEFAULT_WORKSPACE_ID', 'COMAGENTS_WORKSPACE_ID',
+  'COMAGENTS_ROOM_PREFIX', 'MAX_ID_LENGTH', 'AVATAR_ALIASES']
+  .map(name => source.match(new RegExp(`const ${name}[^\\n]+\\n`))[0]).join('');
+
+// Loads the page's URL parameter and ask-expert functions on a page opened at `href`; popups it opens are recorded.
+function page(href) {
+  const { origin, pathname, search } = new URL(href);
+  const context = vm.createContext({
+    URL, URLSearchParams, Object,
+    window: { location: { origin, pathname, search } },
+    Avatar: Object.freeze({ HUMAN_MANAGER: 'human-manager', AI_AGENT: 'ai-agent' })
+  });
+  vm.runInContext(constants + source.slice(paramsStart, paramsEnd) + source.slice(start, end), context);
+  const popups = [];
+  context.openExpertChat = url => popups.push(url);
+  return { context, popups, handler: context.expertRequestHandler(context.readParams()) };
+}
+
+const sessionId = '67956cf8-d3b6-425e-b007-0d7f3929c5ac';
+const logsUrl = `https://secure.fileshare.ovh/chat-room.html?accountId=MBugai&comagentsSessionId=${sessionId}`;
+
+test('only ASK_EXPERT_MCP for this session asks for an expert', () => {
+  const { asksExpert } = page(logsUrl).context;
+  assert.equal(asksExpert(`ASK_EXPERT_MCP::${sessionId}`, sessionId), true);
+  assert.equal(asksExpert(`ASK_EXPERT_MCP::${sessionId}\n`, sessionId), true);
+  assert.equal(asksExpert('ASK_EXPERT_MCP::another-session', sessionId), false);
+  assert.equal(asksExpert('ASK_EXPERT_MCP::', sessionId), false);
+  assert.equal(asksExpert(`ask_expert_mcp::${sessionId}`, sessionId), false);
+  assert.equal(asksExpert(`hello ASK_EXPERT_MCP::${sessionId}`, sessionId), false);
+  assert.equal(asksExpert(null, sessionId), false);
+});
+
+test('the expert chat is the session Q&A room, signed in with the same account as a human manager', () => {
+  const { expertChatUrl } = page(logsUrl).context;
+  assert.equal(expertChatUrl({ accountId: 'MBugai', sessionId }),
+    'https://secure.fileshare.ovh/chat-room.html?viewType=q_and_a&accountId=MBugai&avatar=human-manager'
+    + `&comagentsSessionId=${sessionId}`);
+  assert.equal(expertChatUrl({ accountId: 'Anna & Bob', sessionId: 's-1' }),
+    'https://secure.fileshare.ovh/chat-room.html?viewType=q_and_a&accountId=Anna+%26+Bob&avatar=human-manager'
+    + '&comagentsSessionId=s-1');
+});
+
+test('only a session logs room opens the popup, for its own session', () => {
+  const logs = page(logsUrl);
+  logs.handler(null, 'ASK_EXPERT_MCP::another-session');
+  assert.equal(logs.popups.length, 0);
+  logs.handler(null, `ASK_EXPERT_MCP::${sessionId}`);
+  assert.equal(logs.popups.length, 1);
+
+  for (const href of [
+    `https://secure.fileshare.ovh/chat-room.html?viewType=q_and_a&accountId=MBugai&comagentsSessionId=${sessionId}`,
+    `https://secure.fileshare.ovh/chat-room.html?channelId=comagents_agent_session_logs_${sessionId}`
+      + '&workspaceId=comagents-realm&accountId=MBugai&viewType=logs',
+    'https://secure.fileshare.ovh/chat-room.html?channelId=room-1&accountId=MBugai'
+  ]) {
+    assert.equal(page(href).handler, null, href);
+  }
+});
+
+test('the Q&A room opened in the popup never opens another popup', () => {
+  const logs = page(logsUrl);
+  logs.handler(null, `ASK_EXPERT_MCP::${sessionId}`);
+  const popup = page(logs.popups[0]);
+  assert.equal(popup.context.readParams().sessionView, 'q_and_a');
+  assert.equal(popup.handler, null);
+});

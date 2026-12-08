@@ -511,6 +511,39 @@ body.chat-page {
 }
 .chat-toast.is-error { border-color: #a35a5a; background: #472737; }
 
+/* The session's Q&A room in a popup when the agent asks an expert: 80% of the visible viewport, phones included. */
+.chat-expert {
+    width: 80vw;
+    height: 80vh;
+    max-width: none;
+    max-height: none;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid #49617e;
+    border-radius: 18px;
+    background: #17263b;
+    color: #edf3fa;
+    box-shadow: 0 24px 80px #0008;
+}
+.chat-expert[open] { display: flex; flex-direction: column; }
+/* the visible viewport: mobile browser bars never push the popup off screen */
+@supports (height: 1dvh) {
+    .chat-expert { height: 80dvh; }
+}
+.chat-expert::backdrop {
+    background: #050b17c9;
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+}
+.chat-expert-head {
+    display: flex;
+    flex-shrink: 0;
+    justify-content: flex-end;
+    padding: 6px 8px;
+    border-bottom: 1px solid #314664;
+}
+.chat-expert-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: #0d1420; }
+
 @media (max-width: 700px) {
     body.chat-page { padding: 0; }
     .chat-shell { padding: 12px 12px 8px; border-width: 0; border-radius: 0; }

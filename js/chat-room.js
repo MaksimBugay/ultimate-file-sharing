@@ -11,7 +11,9 @@
 // (a space before the text). The prefix is hidden in the conversation. The page never adds members
 // to session rooms (the comagents backend does): a non-member is told so. A session room has no invite link, and its
 // setup dialog asks only for the account id: no room id, the avatar is the link's. A sender or member that announces
-// no avatar is shown as an AI agent there. A ?channelId= link is always a plain room.
+// no avatar is shown as an AI agent there. When the agent asks an expert (a plain Pushca message
+// ASK_EXPERT_MCP::<sessionId>), a logs room opens the session's Q&A room in a popup. A ?channelId= link is always a
+// plain room.
 // Channel commands, history and member presence live in pushca-channel.js. The socket URL comes from the Pushca
 // REST open-connection endpoint (not the public WebSocket sign-in), and this page reconnects the same way.
 (() => {
@@ -27,6 +29,8 @@
     const VIEW_TITLES = Object.freeze({[ViewType.Q_AND_A]: 'AGENT SESSION Q&A', [ViewType.LOGS]: 'AGENT SESSION LOGS'});
     const SESSION_TAB_TITLE = 'Comagents thread';
     const APPLICATION_ID = 'CHAT_ROOM';
+    // comagents AgentContextItemType: a message whose JSON {items} has only these is shown as a table
+    const AGENT_CONTEXT_TYPES = Object.freeze(['STRING', 'FILE', 'GITHUB_REPOSITORY', 'GITHUB_PULL_REQUEST']);
     const MAX_ID_LENGTH = 128;
     const GROUP_WINDOW_MS = 5 * 60 * 1000;
     const NEAR_BOTTOM_PX = 120;
@@ -43,6 +47,7 @@
     const FENCE = /```([^\n`]*)\n?([\s\S]*?)(?:```|$)/g;
     const INLINE = /`([^`\n]+)`|(https?:\/\/[^\s<>"'`]+)/g;
     const TRAILING_PUNCTUATION = /[.,!?;:)\]}]+$/;
+    const ASK_EXPERT_PREFIX = 'ASK_EXPERT_MCP::';
     const ICONS = Object.freeze({
         copy: 'M9 9h10v12H9zM5 15V3h10',
         check: 'm5 12 5 5 9-10'
@@ -80,6 +85,8 @@
         generateRoomIdBtn: document.getElementById('generateRoomIdBtn'),
         setupAccountId: document.getElementById('setupAccountId'),
         setupAvatars: document.getElementById('setupAvatars'),
+        expertDialog: document.getElementById('expertDialog'),
+        closeExpertBtn: document.getElementById('closeExpertBtn'),
         toast: document.getElementById('toast')
     });
 
@@ -320,7 +327,7 @@
         try {
             const {items} = JSON.parse(text);
             return Array.isArray(items) && items.every(item => item
-                && ['STRING', 'FILE', 'GITHUB_REPOSITORY'].includes(item.type)
+                && AGENT_CONTEXT_TYPES.includes(item.type)
                 && typeof item.name === 'string'
                 && typeof item.value === 'string'
                 && (item.description == null || typeof item.description === 'string')) ? items : null;
@@ -667,6 +674,46 @@
         void deliver(article);
     }
 
+    // ---------- ask an expert ----------
+
+    // The agent of this logs room's session asks for an expert: a plain Pushca message ASK_EXPERT_MCP::<sessionId>.
+    function asksExpert(text, sessionId) {
+        return typeof text === 'string' && text.startsWith(ASK_EXPERT_PREFIX)
+            && text.slice(ASK_EXPERT_PREFIX.length).trim() === sessionId;
+    }
+
+    // The session's Q&A room, signed in with this page's account as a human manager.
+    function expertChatUrl(params) {
+        const url = new URL(window.location.pathname, window.location.origin);
+        url.search = new URLSearchParams({
+            viewType: ViewType.Q_AND_A,
+            accountId: params.accountId,
+            avatar: Avatar.HUMAN_MANAGER,
+            comagentsSessionId: params.sessionId
+        }).toString();
+        return url.href;
+    }
+
+    // An open popup is left as it is; the frame (and its Pushca connection) lives only while the popup is open.
+    function openExpertChat(url) {
+        if (ui.expertDialog.open) return;
+        const frame = element('iframe', 'chat-expert-frame');
+        frame.title = 'Agent session Q&A';
+        frame.allow = 'clipboard-write';
+        frame.src = url;
+        ui.expertDialog.append(frame);
+        ui.expertDialog.showModal();
+    }
+
+    // The plain Pushca message handler: only a logs room opens the popup. The popup's Q&A room gets none, so it can
+    // never open another popup.
+    function expertRequestHandler(params) {
+        if (params.sessionView !== ViewType.LOGS) return null;
+        return (ws, text) => {
+            if (asksExpert(text, params.sessionId)) openExpertChat(expertChatUrl(params));
+        };
+    }
+
     // ---------- connection ----------
 
     function setStatus(state) {
@@ -834,6 +881,7 @@
             void synchronize();
         };
         PushcaClient.onCloseHandler = scheduleReconnect;
+        PushcaClient.onMessageHandler = expertRequestHandler(params);
         PushcaClient.ClientObj = member;
         setStatus('connecting');
         void connect();
@@ -883,6 +931,9 @@
     ui.loadOlderBtn.addEventListener('click', () => void loadOlder());
     ui.membersBtn.addEventListener('click', () => setMembersOpen(ui.membersPanel.hidden));
     ui.closeMembersBtn.addEventListener('click', () => setMembersOpen(false));
+    ui.closeExpertBtn.addEventListener('click', () => ui.expertDialog.close());
+    // closed by the button or Escape
+    ui.expertDialog.addEventListener('close', () => ui.expertDialog.querySelector('iframe')?.remove());
     document.addEventListener('keydown', event => {
         if (event.key === 'Escape' && !ui.membersPanel.hidden) setMembersOpen(false);
     });

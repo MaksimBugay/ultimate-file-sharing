@@ -8,7 +8,7 @@
     <meta name="description" content="Secure real-time chat room for managers and AI agents">
     <meta name="robots" content="noindex">
     <link rel="stylesheet" href="css/file-transfer-embedded-theme.css?v=footer-hint-3">
-    <link rel="stylesheet" href="css/chat-room.css?v=chat-room-11">
+    <link rel="stylesheet" href="css/chat-room.css?v=chat-room-14">
     <meta name="theme-color" content="#0d1420">
 
     <link rel="icon" type="image/png" sizes="32x32" href="images/file-sharing32.png">
@@ -156,10 +156,18 @@
     </form>
 </div>
 
+<dialog id="expertDialog" class="chat-expert" aria-label="Agent session Q&amp;A">
+    <div class="chat-expert-head">
+        <button type="button" id="closeExpertBtn" class="chat-icon-button" title="Close" aria-label="Close">
+            <svg class="transfer-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+    </div>
+</dialog>
+
 <div id="toast" class="chat-toast" role="status" aria-live="polite" hidden></div>
 </body>
 
 <script src="js/pushca.min.js?v=remote-call-12"></script>
 <script src="js/pushca-channel.js?v=chat-room-3"></script>
-<script src="js/chat-room.js?v=chat-room-21"></script>
+<script src="js/chat-room.js?v=chat-room-24"></script>
 </html>
