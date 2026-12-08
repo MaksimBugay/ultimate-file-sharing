@@ -435,7 +435,7 @@ body.chat-page {
     flex-shrink: 0;
     align-items: center;
     gap: 12px;
-    padding: 6px 8px 0;
+    padding: 6px 11px 0 8px;
     color: #8fa6c3;
     font-size: .66rem;
 }
@@ -527,9 +527,15 @@ body.chat-page {
 @media (max-width: 480px) {
     .chat-status { width: 38px; justify-content: center; padding: 0; }
     .chat-status-text { display: none; }
-    #composerHint { display: none; }
     .chat-message-body { font-size: .88rem; }
-}
-@media (pointer: coarse) {
-    #composerHint { display: none; }
+    .chat-composer-hint {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 2px 6px;
+        font-size: clamp(.55rem, 2.65vw, .66rem);
+    }
+    #composerHint { white-space: nowrap; }
+    .chat-abort-tools { grid-area: 1 / 2; }
+    .chat-char-count { grid-column: 1 / -1; }
+    .chat-char-count:empty { display: none; }
 }

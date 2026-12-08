@@ -71,6 +71,7 @@
         input: document.getElementById('messageInput'),
         sendBtn: document.getElementById('sendBtn'),
         selfAvatar: document.getElementById('selfAvatar'),
+        composerHint: document.getElementById('composerHint'),
         charCount: document.getElementById('charCount'),
         setupDialog: document.getElementById('setupDialog'),
         setupForm: document.getElementById('setupForm'),
@@ -929,7 +930,10 @@
     });
 
     const params = readParams();
-    if (!enterSends) ui.input.enterKeyHint = 'enter';
+    if (!enterSends) {
+        ui.input.enterKeyHint = 'enter';
+        ui.composerHint.textContent = 'Tap Send · Enter for a new line';
+    }
     if (params.sessionView && !params.channelId) {
         ui.channelCaption.textContent = 'Invalid session link';
         setStatus('offline');
