@@ -49,6 +49,51 @@
         <div class="room" hidden></div>
     </article>
 </template>
+<template id="contextItemTemplate">
+    <div class="context-item" role="group" aria-label="Context item">
+        <label>Type
+            <select class="context-type">
+                <option value="STRING">Text</option>
+                <option value="FILE">File reference</option>
+                <option value="GITHUB_REPOSITORY">GitHub repository</option>
+                <option value="GITHUB_PULL_REQUEST">GitHub pull request</option>
+            </select>
+        </label>
+        <label class="context-name-field"><span class="context-name-label">Name</span>
+            <input class="context-name" required>
+        </label>
+        <label><span class="context-value-label">Text</span>
+            <textarea class="context-value" rows="3" required></textarea>
+        </label>
+        <div class="context-repository-fields" hidden>
+            <label>Branch, tag, or commit <small>Optional</small>
+                <input class="context-ref" placeholder="Default branch" spellcheck="false">
+            </label>
+            <label class="context-primary-field"><input class="context-primary" type="checkbox"> Primary repository</label>
+        </div>
+        <label>Description <small>Optional</small>
+            <textarea class="context-description" rows="1"></textarea>
+        </label>
+        <div class="context-item-actions">
+            <button type="button" class="secondary cancel-context-item">Cancel</button>
+            <button type="button" class="secondary save-context-item">Save item</button>
+        </div>
+    </div>
+</template>
+<template id="contextTableRowTemplate">
+    <tr>
+        <th scope="row" class="context-table-label"></th>
+        <td>
+            <div class="context-table-value"></div>
+        </td>
+    </tr>
+</template>
+<template id="contextTableActionsTemplate">
+    <div class="context-item-actions">
+        <small class="context-primary-status" tabindex="-1" hidden>Primary repository</small>
+        <button type="button" class="secondary make-context-primary" hidden>Make primary</button>
+    </div>
+</template>
 <dialog id="startDialog" aria-labelledby="startTitle">
     <form id="startForm">
         <header><h2 id="startTitle">Start agent session</h2><button type="button" class="close" aria-label="Close">×</button></header>
@@ -58,16 +103,40 @@
             <label>Actor account<input id="account" readonly></label>
             <label>Logging level<select id="level"><option>INFO</option><option>DEBUG</option></select></label>
         </div>
-        <label>Agent context <small>Optional · JSON</small>
-            <textarea rows="5" spellcheck="false" id="context" placeholder='{"items": [{"type": "STRING", "name": "task", "value": "Summarize the changes"}]}'></textarea>
-        </label>
+        <section class="context-editor" aria-labelledby="contextHeading">
+            <div class="context-editor-heading">
+                <h3 id="contextHeading">Agent context <small>Optional</small></h3>
+                <div class="context-modes" role="group" aria-label="Context editor mode">
+                    <button type="button" class="secondary" id="useContextBuilder" aria-pressed="true" aria-controls="contextBuilder">Builder</button>
+                    <button type="button" class="secondary" id="useContextJson" aria-pressed="false" aria-controls="contextJson">Raw JSON</button>
+                </div>
+            </div>
+            <div class="context-scroller">
+                <fieldset id="contextBuilder" aria-label="Context items">
+                    <table id="contextTable" class="context-table" aria-label="Added context items" hidden>
+                        <thead><tr><th scope="col">Description or name</th><th scope="col">Value</th></tr></thead>
+                        <tbody id="contextItems"></tbody>
+                    </table>
+                    <div id="contextItemEditor"></div>
+                    <div class="context-table-tools">
+                        <button type="button" id="addContextItem" class="secondary" aria-expanded="false" aria-controls="contextItemEditor"><span aria-hidden="true">＋</span> Add item</button>
+                        <button type="button" id="removeSelectedContextItem" class="secondary" hidden disabled>Remove selected item</button>
+                    </div>
+                </fieldset>
+                <div id="contextJson" hidden>
+                    <label for="context">Context JSON</label>
+                    <textarea rows="8" spellcheck="false" id="context" placeholder='{"items": [{"type": "STRING", "name": "task", "value": "Summarize the changes"}]}'></textarea>
+                </div>
+            </div>
+            <p id="contextError" role="alert"></p>
+        </section>
         <p role="status" id="startStatus"></p>
         <footer><button type="button" class="secondary close">Cancel</button><button id="submitStart" class="select-files-button" disabled>Start session</button></footer>
     </form>
 </dialog>
 <dialog id="infoDialog" aria-labelledby="infoTitle">
     <header><h2 id="infoTitle"></h2><button class="close" aria-label="Close">×</button></header>
-    <p id="infoSession"></p><pre id="infoBody" aria-live="polite"></pre>
+    <p id="infoSession"></p><div id="infoBody" aria-live="polite"></div>
 </dialog>
 </body>
 </html>

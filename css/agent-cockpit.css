@@ -109,6 +109,14 @@ time, code, small, #infoSession, #listStatus { color: #afc0d2; font-size: .79rem
 .room { position: sticky; left: 0; width: min(100%, 100cqi - 2px); height: var(--room-height); }
 .room iframe { display: block; width: 100%; height: 100%; border: 0; border-top: 1px solid #314664; border-radius: 0 0 14px 14px; }
 dialog { width: min(540px, 94vw); max-height: 90dvh; padding: 24px; color: inherit; background: #17263b; border: 1px solid #486383; border-radius: 18px; }
+#startDialog { width: min(640px, 94vw); }
+#infoDialog { width: min(740px, 94vw); }
+#startDialog[open], #infoDialog[open] { display: flex; flex-direction: column; overflow: clip; }
+#infoDialog > :not(#infoBody) { flex-shrink: 0; }
+#infoBody { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+#infoBody pre { margin: 0; }
+#startForm { display: flex; flex-direction: column; min-height: 0; }
+#startForm > :not(.context-editor), .context-editor > :not(.context-scroller) { flex-shrink: 0; }
 dialog::backdrop { background: #060c18bf; }
 dialog header { justify-content: space-between; }
 dialog h2 { font-size: 1.2rem; }
@@ -152,9 +160,56 @@ dialog input, dialog select, dialog textarea { display: block; width: 100%; padd
 dialog textarea, pre { font-family: ui-monospace, monospace; }
 dialog textarea { resize: vertical; }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.context-editor { display: flex; flex-direction: column; min-height: 0; margin-top: 20px; }
+.context-editor [hidden] { display: none; }
+.context-scroller {
+    min-height: 0;
+    margin-inline: -6px;
+    padding: 4px 6px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: #37506e transparent;
+}
+#contextJson > label { margin-top: 0; }
+.context-editor-heading, .context-item-actions, .context-modes { display: flex; align-items: center; gap: 8px; }
+.context-editor-heading { justify-content: space-between; flex-wrap: wrap; margin-bottom: 10px; }
+.context-editor-heading h3 { margin: 0; font-size: .9rem; }
+.context-editor-heading small, .context-item small { font-weight: normal; }
+.context-modes { gap: 4px; }
+.context-modes .secondary { padding: 5px 9px; }
+.context-modes [aria-pressed=true] { border-color: #6b9dec; background: #294465; color: #fff; }
+#contextBuilder { min-inline-size: 0; margin: 0; border: 0; padding: 0; }
+.context-table { width: 100%; margin-bottom: 10px; border-collapse: collapse; table-layout: fixed; font-size: .85rem; }
+.context-table th, .context-table td { border-bottom: 1px solid #314664; padding: 8px; text-align: left; vertical-align: top; }
+.context-table thead th { color: #afc0d2; font-size: .79rem; }
+.context-table thead th:first-child { width: 34%; }
+.context-table-label, .context-table-value { overflow-wrap: anywhere; white-space: pre-wrap; }
+.context-table-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.context-table-label label { display: flex; gap: 7px; align-items: flex-start; margin: 0; cursor: pointer; font-weight: inherit; }
+dialog .context-item-choice { flex: none; width: auto; margin: .25em 0 0; }
+#contextTable tr:has(.context-item-choice:checked) { background: #223b59; }
+.response-copy { display: flex; gap: 8px; align-items: flex-start; justify-content: space-between; }
+.response-copy .context-table-value { min-width: 0; }
+.response-copy button { flex: none; }
+.context-table-value a { color: #a7c7ff; }
+.context-item-actions { flex-wrap: wrap; justify-content: flex-end; margin-top: 8px; }
+.context-table .secondary { padding: 4px 8px; font-size: .75rem; }
+.context-item { border: 1px solid #314664; border-radius: 10px; background: #132135; padding: 12px; margin-bottom: 10px; }
+.context-item > label:first-child { margin-top: 0; }
+.context-item textarea { font-family: inherit; }
+.context-primary-field { display: flex; align-items: center; gap: 8px; }
+dialog .context-primary { display: inline-block; width: auto; margin: 0; }
+#contextError { margin: 8px 0 0; color: #ffb1b8; font-size: .85rem; }
 footer { justify-content: flex-end; margin-top: 20px; }
 p:empty { display: none; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 14px; border-radius: 10px; background: #101c2d; }
 @media (max-width: 480px) {
     #newSession { width: 100%; }
+}
+@media (max-height: 520px) {
+    #startDialog { max-height: calc(100dvh - 16px); padding: 12px; }
+    #startForm > label, #startForm > .fields > label { margin-top: 8px; }
+    .context-editor { margin-top: 12px; }
+    #startForm > footer { margin-top: 10px; }
 }

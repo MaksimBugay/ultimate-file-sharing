@@ -12,8 +12,8 @@
 // to session rooms (the comagents backend does): a non-member is told so. A session room has no invite link, and its
 // setup dialog asks only for the account id: no room id, the avatar is the link's. A sender or member that announces
 // no avatar is shown as an AI agent there. When the agent asks an expert (a plain Pushca message
-// ASK_EXPERT_MCP::<sessionId>), a logs room opens the session's Q&A room in a popup. A ?channelId= link is always a
-// plain room.
+// ASK_EXPERT_MCP::<sessionId>), a logs room opens the session's Q&A room in a popup. A live log message from the
+// popup's account closes it. A ?channelId= link is always a plain room.
 // Channel commands, history and member presence live in pushca-channel.js. The socket URL comes from the Pushca
 // REST open-connection endpoint (not the public WebSocket sign-in), and this page reconnects the same way.
 (() => {
@@ -513,7 +513,11 @@
     }
 
     function renderLive(message) {
-        const stick = isNearBottom() || session.isMine(message.sender);
+        const fromOwnAccount = session.isMine(message.sender);
+        if (sessionView === ViewType.LOGS && fromOwnAccount && ui.expertDialog.open) {
+            ui.expertDialog.close();
+        }
+        const stick = isNearBottom() || fromOwnAccount;
         insertMessage(message);
         if (stick) {
             scrollToLatest();
@@ -524,7 +528,7 @@
             scheduleLayout();
         }
         if (document.hidden) {
-            if (!session.isMine(message.sender)) {
+            if (!fromOwnAccount) {
                 unread++;
                 document.title = `(${unread}) ${baseTitle}`;
             }
@@ -936,7 +940,6 @@
     ui.membersBtn.addEventListener('click', () => setMembersOpen(ui.membersPanel.hidden));
     ui.closeMembersBtn.addEventListener('click', () => setMembersOpen(false));
     ui.closeExpertBtn.addEventListener('click', () => ui.expertDialog.close());
-    // closed by the button or Escape
     ui.expertDialog.addEventListener('close', () => ui.expertDialog.querySelector('iframe')?.remove());
     document.addEventListener('keydown', event => {
         if (event.key === 'Escape' && !ui.membersPanel.hidden) setMembersOpen(false);

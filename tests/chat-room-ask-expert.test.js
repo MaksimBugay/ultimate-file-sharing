@@ -90,3 +90,38 @@ test('the initial expert flag applies only to a session logs link and stays out 
     assert.equal(page(url).context.readParams().waitingForExpert, false);
   }
 });
+
+test('a live message closes the open Q&A popup only in logs and only for the popup account', () => {
+  const renderLive = source.slice(source.indexOf('    function renderLive(message)'),
+    source.indexOf('    function toggleExpand(button)'));
+  for (const [url, accountId, open, shouldClose] of [
+    [logsUrl, 'MBugai', true, true],
+    [logsUrl, 'other-account', true, false],
+    [logsUrl, null, true, false],
+    [logsUrl, 'MBugai', false, false],
+    [logsUrl + '&viewType=q_and_a', 'MBugai', true, false],
+    ['https://secure.fileshare.ovh/chat-room.html?channelId=room&accountId=MBugai', 'MBugai', true, false]
+  ]) {
+    const { context } = page(url);
+    const params = context.readParams();
+    let closed = 0;
+    const expertDialog = {
+      open,
+      close() {
+        this.open = false;
+        closed++;
+      }
+    };
+    const message = { sender: accountId ? { accountId, deviceId: 'another-device' } : null };
+    const rendered = [];
+    Object.assign(context, {
+      sessionView: params.sessionView, session: { isMine: sender => sender?.accountId === params.accountId },
+      ui: { expertDialog }, isNearBottom: () => true, insertMessage: value => rendered.push(value),
+      scrollToLatest() {}, document: { hidden: false }, scheduleMarkRead() {}
+    });
+    vm.runInContext(renderLive, context);
+    context.renderLive(message);
+    assert.equal(closed, Number(shouldClose), url);
+    assert.deepEqual(rendered, [message]);
+  }
+});
