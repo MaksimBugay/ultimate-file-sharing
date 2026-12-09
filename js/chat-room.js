@@ -144,6 +144,8 @@
         return {
             sessionId: validId(sessionId),
             sessionView: sessionId ? viewType : null,
+            waitingForExpert: Boolean(validId(sessionId)) && viewType === ViewType.LOGS
+                && params.has('waitingForExpert') && ['', 'true'].includes(text('waitingForExpert').toLowerCase()),
             workspaceId: sessionId ? COMAGENTS_WORKSPACE_ID : validId(text('workspaceId')) || DEFAULT_WORKSPACE_ID,
             channelId: sessionId ? sessionRoomId(viewType, validId(sessionId)) : validId(text('channelId')),
             accountId: validId(text('accountId')),
@@ -160,6 +162,7 @@
             const query = new URLSearchParams({
                 comagentsSessionId: params.sessionId, viewType: params.sessionView, accountId, avatar: params.avatar
             });
+            if (params.waitingForExpert) query.set('waitingForExpert', 'true');
             return {chosen: {...params, accountId}, query};
         }
         const chosen = {...params, channelId: channelId || crypto.randomUUID(), accountId, avatar};
@@ -882,6 +885,7 @@
         };
         PushcaClient.onCloseHandler = scheduleReconnect;
         PushcaClient.onMessageHandler = expertRequestHandler(params);
+        if (params.waitingForExpert) openExpertChat(expertChatUrl(params));
         PushcaClient.ClientObj = member;
         setStatus('connecting');
         void connect();

@@ -1,0 +1,142 @@
+body { justify-content: flex-start; }
+.transfer-shell { width: 100%; }
+.sessions-heading, dialog header, footer, .actions { display: flex; align-items: center; gap: 10px; }
+.sessions-heading { margin: 24px 0 14px; }
+.sessions-heading h2 { font-size: 1.15rem; }
+#count { font-variant-numeric: tabular-nums; color: #afc0d2; }
+.session-table { container-type: inline-size; overflow-x: auto; }
+.session-table:not(:has(.session)) { display: none; }
+#sessions { --room-height: 60dvh; display: grid; gap: 6px; }
+.session-table-header, .session { min-width: 1168px; }
+.session { border: 1px solid #314664; background: #142237; border-radius: 14px; }
+.session-table-header, .row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 172px;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 12px;
+}
+.session-table-header { border: 1px solid transparent; color: #afc0d2; font-size: .79rem; }
+.session-columns {
+    display: grid;
+    grid-template-columns: 18px 12px minmax(170px, 1fr) minmax(280px, 1.5fr) minmax(230px, 1fr) minmax(180px, 1fr);
+    align-items: center;
+    gap: 10px;
+    padding: 6px;
+    white-space: nowrap;
+}
+.toggle { border: 0; border-radius: 6px; color: inherit; background: transparent; text-align: left; }
+.toggle:focus-visible { outline-offset: -2px; }
+.toggle .provider-icon { grid-area: 1 / 1; }
+.toggle::before { content: ''; grid-area: 1 / 2; width: 7px; height: 7px; border: solid #83aef2; border-width: 0 2px 2px 0; transform: rotate(-45deg); }
+.toggle[aria-expanded=true]::before { transform: rotate(45deg); }
+.agent, .session-id, .state-label, .row time {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.agent { font-size: .79rem; }
+time, code, small, #infoSession, #listStatus { color: #afc0d2; font-size: .79rem; }
+.state {
+    --bulb: #94a3b8;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: .79rem;
+}
+.state::before {
+    content: '';
+    flex: none;
+    width: 15px;
+    height: 15px;
+    border: 1px solid color-mix(in srgb, var(--bulb) 60%, #dbeafe);
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #fff 0%, var(--bulb) 38%, #152039 108%);
+    box-shadow: 0 0 0 2px #0f1c30, 0 0 9px color-mix(in srgb, var(--bulb) 65%, transparent);
+}
+[data-state=RUNNING] { --bulb: #57acff; }
+[data-state=WAITING] { --bulb: #ffd067; }
+[data-state=DONE] { --bulb: #55d99c; }
+[data-state=FAILED] { --bulb: #ff6876; }
+[data-state=TIMED_OUT] { --bulb: #ff9959; }
+[data-state=KILLED] { --bulb: #ee83be; }
+[data-state=ARCHIVED] { --bulb: #ad97ed; }
+.expert-label { display: none; }
+.expert .expert-label {
+    display: block;
+    flex: none;
+    padding: 2px 7px;
+    border: 1px solid #ffc45d80;
+    border-radius: 6px;
+    background: #ffc45d20;
+    color: #ffdb91;
+    font-weight: 700;
+}
+.expert::before {
+    box-shadow: 0 0 0 2px #ffc45d, 0 0 12px 3px #ffc45db3;
+    animation: expert-light 1.2s ease-out infinite;
+}
+@keyframes expert-light {
+    0%, 100% {
+        box-shadow: 0 0 0 1px #ffc45d66, 0 0 4px #ffc45d66;
+        filter: brightness(.65);
+    }
+    30%, 50% {
+        box-shadow: 0 0 0 2px #ffc45d, 0 0 15px 4px #ffc45de6;
+        filter: brightness(1.25);
+    }
+}
+.secondary, .close { border: 1px solid #3b5373; border-radius: 9px; padding: 8px 12px; background: #1b2e47; color: #d7e7fb; font-size: .84rem; }
+.secondary:hover:enabled, .close:hover { background: #294465; }
+.room { position: sticky; left: 0; width: min(100%, 100cqi - 2px); height: var(--room-height); }
+.room iframe { display: block; width: 100%; height: 100%; border: 0; border-top: 1px solid #314664; border-radius: 0 0 14px 14px; }
+dialog { width: min(540px, 94vw); max-height: 90dvh; padding: 24px; color: inherit; background: #17263b; border: 1px solid #486383; border-radius: 18px; }
+dialog::backdrop { background: #060c18bf; }
+dialog header { justify-content: space-between; }
+dialog h2 { font-size: 1.2rem; }
+dialog label { display: block; margin-top: 15px; font-size: .85rem; }
+dialog input, dialog select, dialog textarea { display: block; width: 100%; padding: 10px; margin-top: 5px; background: #101c2d; border: 1px solid #3b5373; color: inherit; border-radius: 8px; font: inherit; }
+#agent { font-size: .85rem; }
+.provider-icon {
+    display: inline-block;
+    flex: none;
+    width: 18px;
+    height: 18px;
+    background: var(--provider-icon, none) center / contain no-repeat;
+}
+#agent:has(option[data-provider="CLAUDE_CODE"]:checked), .provider-icon[data-provider="CLAUDE_CODE"] {
+    --provider-icon: url("../images/provider-claude.svg");
+}
+#agent:has(option[data-provider="CODEX"]:checked), .provider-icon[data-provider="CODEX"] {
+    --provider-icon: url("../images/provider-openai.svg");
+}
+#agent:has(option[data-provider]:checked) {
+    padding-inline-start: 36px;
+    background: var(--provider-icon) 10px center / 18px 18px no-repeat #101c2d;
+}
+@supports (appearance: base-select) and selector(select::picker(select)) {
+    #agent, #agent::picker(select) { appearance: base-select; }
+    #agent { display: flex; align-items: center; gap: 8px; }
+    #agent::picker-icon { flex: none; margin-inline-start: auto; }
+    #agent:has(option[data-provider]:checked) { padding-inline-start: 10px; background: #101c2d; }
+    #agent::picker(select) {
+        margin-top: 4px;
+        background: #17263b;
+        color: #edf3fa;
+        border: 1px solid #3b5373;
+        border-radius: 8px;
+        padding: 4px;
+    }
+    #agent option { padding: 8px 10px; border-radius: 5px; }
+    #agent option:hover, #agent option:focus-visible { background: #294465; }
+    #agent .agent-selection, #agent option { display: flex; align-items: center; gap: 8px; }
+}
+dialog textarea, pre { font-family: ui-monospace, monospace; }
+dialog textarea { resize: vertical; }
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+footer { justify-content: flex-end; margin-top: 20px; }
+p:empty { display: none; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 14px; border-radius: 10px; background: #101c2d; }
+@media (max-width: 480px) {
+    #newSession { width: 100%; }
+}

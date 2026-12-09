@@ -76,3 +76,17 @@ test('the Q&A room opened in the popup never opens another popup', () => {
   assert.equal(popup.context.readParams().sessionView, 'q_and_a');
   assert.equal(popup.handler, null);
 });
+
+test('the initial expert flag applies only to a session logs link and stays out of the Q&A link', () => {
+  for (const suffix of ['&waitingForExpert=true', '&waitingForExpert']) {
+    const { context } = page(logsUrl + suffix);
+    const params = context.readParams();
+    assert.equal(params.waitingForExpert, true);
+    assert.equal(page(context.expertChatUrl(params)).context.readParams().waitingForExpert, false);
+  }
+  for (const url of [logsUrl, logsUrl + '&waitingForExpert=false',
+    logsUrl + '&viewType=q_and_a&waitingForExpert=true',
+    'https://secure.fileshare.ovh/chat-room.html?channelId=room&waitingForExpert=true']) {
+    assert.equal(page(url).context.readParams().waitingForExpert, false);
+  }
+});

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <meta name="theme-color" content="#0d1420">
+    <title>Agent cockpit</title>
+    <link rel="icon" href="images/file-sharing32.png">
+    <link rel="stylesheet" href="css/file-transfer-embedded-theme.css">
+    <link rel="stylesheet" href="css/agent-cockpit.css">
+    <script defer src="js/agent-cockpit.js"></script>
+</head>
+<body>
+<main class="transfer-shell">
+    <header class="transfer-header">
+        <div class="transfer-brand">
+            <span class="brand-mark" aria-hidden="true"><svg class="transfer-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 15l3-6 4 6 3-5"/></svg></span>
+            <div><h1>Agent cockpit</h1><span class="eyebrow" id="actor"></span></div>
+        </div>
+        <button id="newSession" class="select-files-button"><span aria-hidden="true">＋</span> Start agent session</button>
+    </header>
+    <section aria-labelledby="sessionsHeading">
+        <div class="sessions-heading"><h2 id="sessionsHeading">Sessions</h2><span id="count"></span></div>
+        <p id="notice" role="status"></p>
+        <p id="listStatus" role="status">Loading sessions…</p>
+        <div class="session-table">
+            <div class="session-table-header" aria-hidden="true">
+                <div class="session-columns">
+                    <span></span><span></span><span>Agent</span><span>Session ID</span><span>Status</span><span>Created</span>
+                </div>
+                <span>Actions</span>
+            </div>
+            <div id="sessions"></div>
+        </div>
+    </section>
+</main>
+<template id="rowTemplate">
+    <article class="session">
+        <div class="row">
+            <button type="button" class="toggle session-columns" aria-expanded="false">
+                <span class="provider-icon"></span>
+                <strong class="agent"></strong><code class="session-id"></code>
+                <span class="state"><span class="state-label"></span><span class="expert-label">Expert needed</span></span>
+                <time></time>
+            </button>
+            <div class="actions"><button class="secondary context">Context</button><button class="secondary response" disabled>Response</button></div>
+        </div>
+        <div class="room" hidden></div>
+    </article>
+</template>
+<dialog id="startDialog" aria-labelledby="startTitle">
+    <form id="startForm">
+        <header><h2 id="startTitle">Start agent session</h2><button type="button" class="close" aria-label="Close">×</button></header>
+        <label for="agent">Agent</label>
+        <select id="agent" name="agent" required></select>
+        <div class="fields">
+            <label>Actor account<input id="account" readonly></label>
+            <label>Logging level<select id="level"><option>INFO</option><option>DEBUG</option></select></label>
+        </div>
+        <label>Agent context <small>Optional · JSON</small>
+            <textarea rows="5" spellcheck="false" id="context" placeholder='{"items": [{"type": "STRING", "name": "task", "value": "Summarize the changes"}]}'></textarea>
+        </label>
+        <p role="status" id="startStatus"></p>
+        <footer><button type="button" class="secondary close">Cancel</button><button id="submitStart" class="select-files-button" disabled>Start session</button></footer>
+    </form>
+</dialog>
+<dialog id="infoDialog" aria-labelledby="infoTitle">
+    <header><h2 id="infoTitle"></h2><button class="close" aria-label="Close">×</button></header>
+    <p id="infoSession"></p><pre id="infoBody" aria-live="polite"></pre>
+</dialog>
+</body>
+</html>
