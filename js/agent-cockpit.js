@@ -3,12 +3,13 @@
     const BACKEND_BASE_URL = 'http://localhost:8088';
     const ACTOR_ACCOUNT_ID = 'MBugai';
     const REFRESH_MS = 10000;
-    const SESSION_TOP_GAP = 8;
     const PROVIDER_NAMES = new Map([['CLAUDE_CODE', 'Anthropic'], ['CODEX', 'OpenAI']]);
     const byId = id => document.getElementById(id);
     const rows = new Map();
     const providersByAgent = new Map();
     const sessionList = byId('sessions');
+    const sessionTable = sessionList.parentElement;
+    const sessionTableHeader = sessionTable.querySelector('.session-table-header');
     const startDialog = byId('startDialog');
     const agentSelect = byId('agent');
     const infoDialog = byId('infoDialog');
@@ -63,26 +64,20 @@
         }
     }
 
+    let expandedRow = null;
     function fitLogsToViewport() {
-        if (!sessionList.querySelector('.room:not([hidden])')) return;
-        const table = sessionList.parentElement;
-        const shell = table.closest('.transfer-shell');
-        const viewportHeight = window.visualViewport?.height ?? window.innerHeight;
-        const rowHeight = sessionList.querySelector('.row').getBoundingClientRect().height;
-        const scrollbarHeight = table.offsetHeight - table.clientHeight;
-        const shellBottom = shell.getBoundingClientRect().bottom - table.getBoundingClientRect().bottom;
-        const pagePadding = parseFloat(getComputedStyle(document.body).paddingBottom);
-        const bottomSpace = scrollbarHeight + shellBottom + pagePadding + 2;
-
-        const height = Math.max(0, Math.floor(viewportHeight - SESSION_TOP_GAP - rowHeight - bottomSpace));
+        if (!expandedRow) return;
+        const headingHeight = sessionTableHeader.getBoundingClientRect().height;
+        const rowHeight = expandedRow.room.previousElementSibling.getBoundingClientRect().height;
+        const height = Math.max(0, sessionTable.clientHeight - headingHeight - rowHeight - 2);
         sessionList.style.setProperty('--room-height', `${height}px`);
     }
 
     function createRow(session) {
         const node = byId('rowTemplate').content.firstElementChild.cloneNode(true);
-        const row = {node, session};
         const toggle = node.querySelector('.toggle');
         const room = node.querySelector('.room');
+        const row = {session, room, toggle};
         room.id = 'room-' + session.sessionId;
         toggle.setAttribute('aria-controls', room.id);
         const agent = node.querySelector('.agent');
@@ -97,18 +92,24 @@
         time.textContent = dateFormat.format(created);
         time.title = 'Created ' + created.toLocaleString();
         toggle.addEventListener('click', () => {
-            if (!room.hidden) {
-                room.hidden = true;
-                room.replaceChildren();
-                toggle.setAttribute('aria-expanded', 'false');
-                return;
+            const wasExpanded = expandedRow === row;
+            if (expandedRow) {
+                expandedRow.room.hidden = true;
+                expandedRow.room.replaceChildren();
+                expandedRow.toggle.setAttribute('aria-expanded', 'false');
+                expandedRow = null;
             }
+            if (wasExpanded) return;
 
-            // Reserve the panel's space so even the last session can scroll to the top before its logs load.
+            if (sessionList.firstElementChild !== node) {
+                const restoreFocus = document.activeElement === toggle;
+                sessionList.prepend(node);
+                if (restoreFocus) toggle.focus({preventScroll: true});
+            }
+            expandedRow = row;
             room.hidden = false;
             fitLogsToViewport();
-            const viewportTop = window.visualViewport?.offsetTop ?? 0;
-            window.scrollBy(0, node.getBoundingClientRect().top - viewportTop - SESSION_TOP_GAP);
+            sessionTable.scrollTop = 0;
 
             const url = new URL('https://secure.fileshare.ovh/chat-room.html');
             url.search = new URLSearchParams({avatar: 'human-manager', accountId: ACTOR_ACCOUNT_ID,
@@ -132,10 +133,6 @@
 
     function renderSessions(parents) {
         const currentSessions = new Map(parents.map(session => [session.sessionId, session]));
-        // Keep the visible open room anchored when the status message above the table changes.
-        const anchor = [...rows.values()].find(({node}) => !node.querySelector('.room').hidden
-            && node.getBoundingClientRect().bottom > 0 && node.getBoundingClientRect().top < innerHeight)?.node;
-        const top = anchor?.getBoundingClientRect().top;
         for (const [id, session] of currentSessions) {
             if (!rows.has(id)) rows.set(id, createRow(session));
         }
@@ -153,8 +150,6 @@
         }
         byId('count').textContent = String(rows.size);
         byId('listStatus').textContent = rows.size ? '' : 'No registered sessions.';
-        fitLogsToViewport();
-        if (anchor?.isConnected) window.scrollBy(0, anchor.getBoundingClientRect().top - top);
     }
 
     let refreshing = false;
@@ -256,7 +251,7 @@
         });
     }
     startDialog.addEventListener('cancel', event => { if (starting) event.preventDefault(); });
-    (window.visualViewport ?? window).addEventListener('resize', () => fitLogsToViewport());
+    new ResizeObserver(fitLogsToViewport).observe(sessionTable);
     void refresh();
     window.setInterval(refresh, REFRESH_MS);
 })();
