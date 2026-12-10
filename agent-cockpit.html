@@ -80,6 +80,12 @@
         </div>
     </div>
 </template>
+<template id="requestFieldTemplate">
+    <div class="request-field">
+        <label><span class="request-field-name"></span> <small class="request-field-optional">Optional</small></label>
+        <small class="request-field-hint"></small>
+    </div>
+</template>
 <template id="contextTableRowTemplate">
     <tr>
         <th scope="row" class="context-table-label"></th>
@@ -105,7 +111,7 @@
         </div>
         <section class="context-editor" aria-labelledby="contextHeading">
             <div class="context-editor-heading">
-                <h3 id="contextHeading">Agent context <small>Optional</small></h3>
+                <h3 id="contextHeading">Agent context <small id="contextOptional">Optional</small></h3>
                 <div class="context-modes" role="group" aria-label="Context editor mode">
                     <button type="button" class="secondary" id="useContextBuilder" aria-pressed="true" aria-controls="contextBuilder">Builder</button>
                     <button type="button" class="secondary" id="useContextJson" aria-pressed="false" aria-controls="contextJson">Raw JSON</button>
@@ -113,6 +119,7 @@
             </div>
             <div class="context-scroller">
                 <fieldset id="contextBuilder" aria-label="Context items">
+                    <div id="requestFields"></div>
                     <table id="contextTable" class="context-table" aria-label="Added context items" hidden>
                         <thead><tr><th scope="col">Description or name</th><th scope="col">Value</th></tr></thead>
                         <tbody id="contextItems"></tbody>

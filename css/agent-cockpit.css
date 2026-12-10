@@ -180,6 +180,12 @@ dialog textarea { resize: vertical; }
 .context-modes .secondary { padding: 5px 9px; }
 .context-modes [aria-pressed=true] { border-color: #6b9dec; background: #294465; color: #fff; }
 #contextBuilder { min-inline-size: 0; margin: 0; border: 0; padding: 0; }
+#requestFields:not(:empty) { margin-bottom: 14px; }
+.request-field + .request-field { margin-top: 12px; }
+dialog .request-field label { margin-top: 0; }
+.request-field small { font-weight: normal; }
+.request-field-hint { display: block; margin-top: 4px; }
+.request-field textarea { font-family: inherit; }
 .context-table { width: 100%; margin-bottom: 10px; border-collapse: collapse; table-layout: fixed; font-size: .85rem; }
 .context-table th, .context-table td { border-bottom: 1px solid #314664; padding: 8px; text-align: left; vertical-align: top; }
 .context-table thead th { color: #afc0d2; font-size: .79rem; }

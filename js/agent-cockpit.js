@@ -7,6 +7,7 @@
     const byId = id => document.getElementById(id);
     const rows = new Map();
     const providersByAgent = new Map();
+    const requestSchemasByAgent = new Map();
     const sessionList = byId('sessions');
     const sessionTable = sessionList.parentElement;
     const sessionTableHeader = sessionTable.querySelector('.session-table-header');
@@ -21,8 +22,12 @@
     const contextError = byId('contextError');
     const addContextButton = byId('addContextItem');
     const removeSelectedContextButton = byId('removeSelectedContextItem');
+    const requestFieldList = byId('requestFields');
     let contextItems = [];
     let selectedContextItem = null;
+    // the items the selected agent's request schema asks for, and the controls their values are typed in
+    let requestFields = [];
+    let requestInputs = [];
     const contextTypes = new Map([
         ['STRING', {name: 'Name', value: 'Text', placeholder: 'Instructions or information for the agent'}],
         ['FILE', {name: 'File name', value: 'Download URL or stored file name', placeholder: 'requirements.md'}],
@@ -53,7 +58,10 @@
     let agentsRequest;
     function loadAgents() {
         agentsRequest ??= request('/agent-cockpit/agents').then(({agents}) => {
-            for (const {agent, harnessProvider} of agents) providersByAgent.set(agent, harnessProvider);
+            for (const {agent, harnessProvider, requestSchema} of agents) {
+                providersByAgent.set(agent, harnessProvider);
+                requestSchemasByAgent.set(agent, requestSchema);
+            }
             for (const row of rows.values()) setProviderIcon(row.providerIcon, providersByAgent.get(row.session.agent));
             return agents;
         }).catch(error => {
@@ -214,6 +222,7 @@
         const version = ++agentLoad;
         startDialog.showModal();
         agentSelect.options.length = 0;
+        renderRequestFields();
         byId('submitStart').disabled = true;
         byId('startStatus').textContent = 'Loading available agents…';
         try {
@@ -230,12 +239,152 @@
                 }
                 agentSelect.add(option);
             }
+            renderRequestFields();
             byId('submitStart').disabled = agents.length === 0;
             byId('startStatus').textContent = agents.length ? '' : 'No agents available.';
         } catch (error) {
             if (version === agentLoad) byId('startStatus').textContent = 'Could not load agents. ' + error.message;
         }
     });
+
+    // The items an agent's request schema (the Base64 of its JSON text) asks for, in order: its
+    // properties.items.prefixItems, of which the first minItems are required. The parts of an item are its text
+    // properties, its value first, e.g. a repository's ref too. None without a schema, or when the schema has an item
+    // whose type isn't a constant or that requires a property that isn't text.
+    function readRequestFields(encodedSchema) {
+        if (!encodedSchema) return [];
+        let schema;
+        try {
+            const bytes = Uint8Array.from(atob(encodedSchema), char => char.charCodeAt(0));
+            schema = JSON.parse(new TextDecoder().decode(bytes));
+        } catch {
+            return [];
+        }
+        const list = schema?.properties?.items;
+        if (!Array.isArray(list?.prefixItems)) return [];
+        const minItems = Number.isInteger(list.minItems) ? list.minItems : 0;
+        const fields = list.prefixItems.map((item, index) => {
+            const {type, name, value, ...others} = item?.properties ?? {};
+            const required = Array.isArray(item?.required) ? item.required : [];
+            if (typeof type?.const !== 'string' || (name !== undefined && typeof name?.const !== 'string')
+                || typeof value !== 'object' || value === null) return null;
+            const label = name?.const ?? contextTypes.get(type.const)?.value ?? type.const;
+            const parts = [requestPart('value', value, required.includes('value'), label),
+                ...Object.entries(others).filter(([, schema]) => schema?.type === 'string')
+                    .map(([key, schema]) => requestPart(key, schema, required.includes(key), key))];
+            if (required.some(key => key !== 'type' && key !== 'name' && !parts.some(part => part.key === key))) {
+                return null;
+            }
+            return {type: type.const, name: name?.const, optional: index >= minItems, parts};
+        });
+        return fields.includes(null) ? [] : fields;
+    }
+
+    function requestPart(key, schema, required, label) {
+        let pattern = null;
+        try {
+            if (typeof schema.pattern === 'string') pattern = new RegExp(schema.pattern, 'u');
+        } catch {
+            // a pattern JavaScript can't read is left to the agent to check
+        }
+        return {
+            key,
+            required,
+            label: typeof schema.title === 'string' ? schema.title : label,
+            description: typeof schema.description === 'string' ? schema.description : '',
+            value: typeof schema.default === 'string' ? schema.default : '',
+            options: Array.isArray(schema.enum) && schema.enum.length
+                && schema.enum.every(option => typeof option === 'string') ? schema.enum : null,
+            minLength: Number.isInteger(schema.minLength) ? schema.minLength : 0,
+            pattern
+        };
+    }
+
+    // an optional item with nothing typed in is left out of the request
+    function isLeftOut(field, values) {
+        return field.optional && field.parts.every(part => !values[part.key].trim());
+    }
+
+    // Why a part of an item that is sent can't have this value, or '' when it can.
+    function requestValueError(part, value) {
+        if (!value.trim()) return part.required ? 'Enter a value.' : '';
+        if (value.length < part.minLength) return `Enter at least ${part.minLength} characters.`;
+        if (part.pattern && !part.pattern.test(value)) return 'The value does not have the expected format.';
+        return '';
+    }
+
+    // values: each field's part values by key
+    function requestItems(fields, values) {
+        return fields.flatMap((field, index) => {
+            const partValues = values[index];
+            if (isLeftOut(field, partValues)) return [];
+            const item = {type: field.type};
+            if (field.name !== undefined) item.name = field.name;
+            for (const {key, required} of field.parts) {
+                if (required || partValues[key].trim()) item[key] = partValues[key];
+            }
+            return [item];
+        });
+    }
+
+    // The part values of each request field from the first item of its type and name, and the items no field took.
+    function takeRequestValues(fields, items) {
+        const rest = [...items];
+        const values = fields.map(field => {
+            const keys = new Set(field.parts.map(part => part.key));
+            const index = rest.findIndex(item => item?.type === field.type && item.name === field.name
+                && Object.entries(item).every(([key, value]) => key === 'type' || key === 'name'
+                    || (keys.has(key) && typeof value === 'string')));
+            const item = index < 0 ? {} : rest.splice(index, 1)[0];
+            return Object.fromEntries(field.parts.map(part => [part.key, item[part.key] ?? '']));
+        });
+        return {values, rest};
+    }
+
+    function createRequestInput(field, part) {
+        let input;
+        if (part.options) {
+            input = document.createElement('select');
+            if (!part.required || field.optional) input.add(new Option('', ''));
+            for (const option of part.options) input.add(new Option(option, option));
+        } else if (field.type === 'STRING' && part.key === 'value') {
+            input = document.createElement('textarea');
+            input.rows = 2;
+        } else {
+            input = document.createElement('input');
+            input.spellcheck = false;
+        }
+        input.value = part.value;
+        input.required = part.required && !field.optional;
+        return input;
+    }
+
+    function renderRequestFields() {
+        requestFields = readRequestFields(requestSchemasByAgent.get(agentSelect.value));
+        requestInputs = [];
+        const nodes = [];
+        for (const field of requestFields) {
+            const inputs = {};
+            for (const part of field.parts) {
+                const input = inputs[part.key] = createRequestInput(field, part);
+                const node = byId('requestFieldTemplate').content.firstElementChild.cloneNode(true);
+                node.querySelector('.request-field-name').textContent = part.label;
+                node.querySelector('.request-field-optional').hidden = input.required;
+                const hint = node.querySelector('.request-field-hint');
+                hint.textContent = part.description;
+                hint.hidden = !part.description;
+                if (part.description) {
+                    hint.id = 'requestFieldHint' + nodes.length;
+                    input.setAttribute('aria-describedby', hint.id);
+                }
+                node.querySelector('label').append(input);
+                nodes.push(node);
+            }
+            requestInputs.push(inputs);
+        }
+        requestFieldList.replaceChildren(...nodes);
+        byId('contextOptional').hidden = requestFields.some(field => !field.optional);
+    }
 
     function updateContextItem(card) {
         const type = card.querySelector('.context-type').value;
@@ -427,6 +576,32 @@
         return undefined;
     }
 
+    function requestFieldValues() {
+        return requestInputs.map(inputs => Object.fromEntries(
+            Object.entries(inputs).map(([key, input]) => [key, input.value])));
+    }
+
+    function builderItems() {
+        return [...requestItems(requestFields, requestFieldValues()), ...contextItems];
+    }
+
+    function readBuilderContext() {
+        const values = requestFieldValues();
+        for (const [index, field] of requestFields.entries()) {
+            if (isLeftOut(field, values[index])) continue;
+            for (const part of field.parts) {
+                const error = requestValueError(part, values[index][part.key]);
+                if (error) {
+                    contextError.textContent = part.label + ': ' + error;
+                    requestInputs[index][part.key].focus();
+                    return undefined;
+                }
+            }
+        }
+        const items = builderItems();
+        return items.length ? {items} : null;
+    }
+
     function canEditInBuilder(item) {
         if (!item || !contextTypes.has(item.type)) return false;
         const fields = new Set(['type', 'value', 'description']);
@@ -478,7 +653,8 @@
             contextError.textContent = 'Save or cancel the current item before switching modes.';
             return;
         }
-        contextInput.value = contextItems.length ? JSON.stringify({items: contextItems}, null, 2) : '';
+        const items = builderItems();
+        contextInput.value = items.length ? JSON.stringify({items}, null, 2) : '';
         showContextMode(true);
         contextInput.focus();
     });
@@ -486,21 +662,28 @@
         if (!contextBuilder.hidden) return;
         const context = readContextJson();
         if (context === undefined) return;
-        if (context && (Object.keys(context).length !== 1 || !context.items.every(canEditInBuilder))) {
+        const {values, rest: items} = takeRequestValues(requestFields, context?.items ?? []);
+        if (context && (Object.keys(context).length !== 1 || !items.every(canEditInBuilder))) {
             contextError.textContent = 'This draft uses fields or item types the builder cannot edit. Continue in Raw JSON.';
             return;
         }
-        const items = context?.items ?? [];
         if (items.some(item => !item.value?.trim() || (contextTypes.get(item.type).name && !item.name?.trim()))) {
             contextError.textContent = 'Complete the required names and values before switching to Builder.';
             return;
         }
+        values.forEach((partValues, index) => {
+            for (const [key, value] of Object.entries(partValues)) requestInputs[index][key].value = value;
+        });
         contextItems = items;
         selectedContextItem = null;
         renderContextTable();
         showContextMode(false);
     });
     contextBuilder.closest('.context-editor').addEventListener('input', () => { contextError.textContent = ''; });
+    agentSelect.addEventListener('change', () => {
+        renderRequestFields();
+        contextError.textContent = '';
+    });
 
     let starting = false;
     byId('startForm').addEventListener('submit', async event => {
@@ -511,10 +694,11 @@
             contextError.textContent = 'Save or cancel the current item before starting the session.';
             return;
         }
-        const agentContext = rawMode ? readContextJson() : contextItems.length ? {items: contextItems} : null;
+        const agentContext = rawMode ? readContextJson() : readBuilderContext();
         if (agentContext === undefined) return;
-        if (!rawMode && agentContext) {
-            const repos = agentContext.items.filter(item => item.type === 'GITHUB_REPOSITORY');
+        if (!rawMode) {
+            // only the added items can be made primary
+            const repos = contextItems.filter(item => item.type === 'GITHUB_REPOSITORY');
             if (repos.length > 1 && repos.filter(item => item.primary).length !== 1) {
                 contextError.textContent = 'Choose one primary repository when adding multiple repositories.';
                 contextTableBody.querySelector('.make-context-primary:not([hidden])')?.focus();
