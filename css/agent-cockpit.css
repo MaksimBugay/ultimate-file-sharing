@@ -160,7 +160,16 @@ dialog input, dialog select, dialog textarea { display: block; width: 100%; padd
 dialog textarea, pre { font-family: ui-monospace, monospace; }
 dialog textarea { resize: vertical; }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.context-editor { display: flex; flex-direction: column; min-height: 0; margin-top: 20px; }
+.context-editor {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    margin-top: 20px;
+    padding: 12px;
+    border: 1px solid #3b5373;
+    border-radius: 12px;
+    background: #132135;
+}
 .context-editor [hidden] { display: none; }
 .context-scroller {
     min-height: 0;
@@ -172,12 +181,18 @@ dialog textarea { resize: vertical; }
     scrollbar-color: #37506e transparent;
 }
 #contextJson > label { margin-top: 0; }
-.context-editor-heading, .context-item-actions, .context-modes { display: flex; align-items: center; gap: 8px; }
+.context-editor-heading, .context-item-actions, .context-modes, .context-tools { display: flex; align-items: center; gap: 8px; }
 .context-editor-heading { justify-content: space-between; flex-wrap: wrap; margin-bottom: 10px; }
 .context-editor-heading h3 { margin: 0; font-size: .9rem; }
 .context-editor-heading small, .context-item small { font-weight: normal; }
 .context-modes { gap: 4px; }
-.context-modes .secondary { padding: 5px 9px; }
+.context-tools { flex-wrap: wrap; }
+.context-modes .secondary, #copyInfo { padding: 5px 9px; }
+.context-actions { display: flex; align-items: flex-start; gap: 8px; margin-top: 10px; }
+#copyContext { margin-inline-start: auto; }
+#infoTools { justify-content: space-between; margin-bottom: 10px; }
+#infoTools[hidden] { display: none; }
+.context-table-ref { display: block; margin-top: 4px; overflow-wrap: anywhere; }
 .context-modes [aria-pressed=true] { border-color: #6b9dec; background: #294465; color: #fff; }
 #contextBuilder { min-inline-size: 0; margin: 0; border: 0; padding: 0; }
 #requestFields:not(:empty) { margin-bottom: 14px; }
@@ -192,12 +207,9 @@ dialog .request-field label { margin-top: 0; }
 .context-table thead th:first-child { width: 34%; }
 .context-table-label, .context-table-value { overflow-wrap: anywhere; white-space: pre-wrap; }
 .context-table-tools { display: flex; flex-wrap: wrap; gap: 8px; }
-.context-table-label label { display: flex; gap: 7px; align-items: flex-start; margin: 0; cursor: pointer; font-weight: inherit; }
-dialog .context-item-choice { flex: none; width: auto; margin: .25em 0 0; }
-#contextTable tr:has(.context-item-choice:checked) { background: #223b59; }
-.response-copy { display: flex; gap: 8px; align-items: flex-start; justify-content: space-between; }
-.response-copy .context-table-value { min-width: 0; }
-.response-copy button { flex: none; }
+.value-actions { display: flex; gap: 8px; align-items: flex-start; justify-content: space-between; }
+.value-actions .context-table-value { min-width: 0; }
+.value-actions > button, .value-actions > .context-item-actions { flex: none; margin-top: 0; }
 .context-table-value a { color: #a7c7ff; }
 .context-item-actions { flex-wrap: wrap; justify-content: flex-end; margin-top: 8px; }
 .context-table .secondary { padding: 4px 8px; font-size: .75rem; }

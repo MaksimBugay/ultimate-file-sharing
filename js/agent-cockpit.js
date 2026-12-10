@@ -21,13 +21,15 @@
     const contextInput = byId('context');
     const contextError = byId('contextError');
     const addContextButton = byId('addContextItem');
-    const removeSelectedContextButton = byId('removeSelectedContextItem');
     const requestFieldList = byId('requestFields');
     let contextItems = [];
-    let selectedContextItem = null;
     // the items the selected agent's request schema asks for, and the controls their values are typed in
     let requestFields = [];
     let requestInputs = [];
+    // the request field of the primary repository, -1 when an added item is the primary one (or none is);
+    // and the primary repository controls of the request fields that are repositories, by field index
+    let primaryRequestField = -1;
+    let requestPrimaryActions = new Map();
     const contextTypes = new Map([
         ['STRING', {name: 'Name', value: 'Text', placeholder: 'Instructions or information for the agent'}],
         ['FILE', {name: 'File name', value: 'Download URL or stored file name', placeholder: 'requirements.md'}],
@@ -71,21 +73,50 @@
         return agentsRequest;
     }
 
+    async function copyText(button, text) {
+        button.dataset.label ??= button.textContent;
+        try {
+            await navigator.clipboard.writeText(text);
+            button.textContent = 'Copied';
+        } catch {
+            button.textContent = 'Copy failed';
+        }
+        window.setTimeout(() => { button.textContent = button.dataset.label; }, 1500);
+    }
+
+    // the context the info dialog shows, as a table or as raw JSON; null while there is none to show
+    let infoContext = null;
+    let infoRaw = false;
+    function showInfoContext(context, emptyText) {
+        infoContext = Array.isArray(context?.items) && context.items.length ? context : null;
+        byId('infoTools').hidden = !infoContext;
+        const body = byId('infoBody');
+        if (!infoContext) {
+            body.textContent = emptyText;
+            return;
+        }
+        byId('showInfoTable').setAttribute('aria-pressed', String(!infoRaw));
+        byId('showInfoJson').setAttribute('aria-pressed', String(infoRaw));
+        if (infoRaw) {
+            const pre = document.createElement('pre');
+            pre.textContent = JSON.stringify(infoContext, null, 2);
+            body.replaceChildren(pre);
+        } else {
+            body.replaceChildren(renderItemsTable(infoContext.items));
+        }
+    }
+
     let infoVersion = 0;
     async function showInfo(session, response) {
         const version = ++infoVersion;
         byId('infoTitle').textContent = response ? 'Agent response' : 'Agent context';
+        byId('copyInfo').setAttribute('aria-label', response ? 'Copy agent response' : 'Copy agent context');
         const infoSession = byId('infoSession');
         infoSession.textContent = session.sessionId;
         infoSession.removeAttribute('title');
         const body = byId('infoBody');
-        if (response) {
-            body.textContent = 'Loading response…';
-        } else {
-            const pre = document.createElement('pre');
-            pre.textContent = session.agentContext ? JSON.stringify(session.agentContext, null, 2) : 'No context';
-            body.replaceChildren(pre);
-        }
+        if (response) showInfoContext(null, 'Loading response…');
+        else showInfoContext(session.agentContext, 'No context');
         infoDialog.showModal();
         body.scrollTop = 0;
         if (!response) return;
@@ -97,11 +128,21 @@
                 infoSession.textContent = session.sessionId + ' · ' + dateFormat.format(created);
                 infoSession.title = 'Response created ' + created.toLocaleString();
             }
-            body.replaceChildren(renderResponseTable(data.agentContext));
+            showInfoContext(data.agentContext, 'No response items.');
         } catch (error) {
-            if (version === infoVersion && infoDialog.open) body.textContent = error.message;
+            if (version === infoVersion && infoDialog.open) showInfoContext(null, error.message);
         }
     }
+
+    for (const [id, raw] of [['showInfoTable', false], ['showInfoJson', true]]) {
+        byId(id).addEventListener('click', () => {
+            infoRaw = raw;
+            showInfoContext(infoContext, '');
+        });
+    }
+    byId('copyInfo').addEventListener('click', event => {
+        if (infoContext) void copyText(event.currentTarget, JSON.stringify(infoContext, null, 2));
+    });
 
     let expandedRow = null;
     function fitLogsToViewport() {
@@ -313,8 +354,8 @@
         return '';
     }
 
-    // values: each field's part values by key
-    function requestItems(fields, values) {
+    // values: each field's part values by key; primaryIndex: the field whose item is the primary repository, or -1
+    function requestItems(fields, values, primaryIndex = -1) {
         return fields.flatMap((field, index) => {
             const partValues = values[index];
             if (isLeftOut(field, partValues)) return [];
@@ -323,22 +364,27 @@
             for (const {key, required} of field.parts) {
                 if (required || partValues[key].trim()) item[key] = partValues[key];
             }
+            if (index === primaryIndex) item.primary = true;
             return [item];
         });
     }
 
-    // The part values of each request field from the first item of its type and name, and the items no field took.
+    // The part values of each request field from the first item of its type and name, the items no field took, and
+    // the field whose item is marked as the primary repository (-1 for none).
     function takeRequestValues(fields, items) {
         const rest = [...items];
-        const values = fields.map(field => {
+        let primary = -1;
+        const values = fields.map((field, fieldIndex) => {
             const keys = new Set(field.parts.map(part => part.key));
             const index = rest.findIndex(item => item?.type === field.type && item.name === field.name
                 && Object.entries(item).every(([key, value]) => key === 'type' || key === 'name'
-                    || (keys.has(key) && typeof value === 'string')));
+                    || (keys.has(key) && typeof value === 'string')
+                    || (key === 'primary' && field.type === 'GITHUB_REPOSITORY' && typeof value === 'boolean')));
             const item = index < 0 ? {} : rest.splice(index, 1)[0];
+            if (item.primary === true && primary < 0) primary = fieldIndex;
             return Object.fromEntries(field.parts.map(part => [part.key, item[part.key] ?? '']));
         });
-        return {values, rest};
+        return {values, rest, primary};
     }
 
     function createRequestInput(field, part) {
@@ -362,8 +408,9 @@
     function renderRequestFields() {
         requestFields = readRequestFields(requestSchemasByAgent.get(agentSelect.value));
         requestInputs = [];
+        requestPrimaryActions = new Map();
         const nodes = [];
-        for (const field of requestFields) {
+        for (const [index, field] of requestFields.entries()) {
             const inputs = {};
             for (const part of field.parts) {
                 const input = inputs[part.key] = createRequestInput(field, part);
@@ -379,11 +426,43 @@
                 }
                 node.querySelector('label').append(input);
                 nodes.push(node);
+                if (field.type === 'GITHUB_REPOSITORY' && part.key === 'value') {
+                    nodes.push(createRequestPrimaryActions(index));
+                }
             }
             requestInputs.push(inputs);
         }
         requestFieldList.replaceChildren(...nodes);
         byId('contextOptional').hidden = requestFields.some(field => !field.optional);
+        primaryRequestField = contextItems.some(item => item.primary) ? -1 : requestRepositoryIndexes()[0] ?? -1;
+        renderContextTable();
+    }
+
+    // shown while there are several repositories: whether the field's repository is the primary one
+    function createRequestPrimaryActions(index) {
+        const actions = byId('contextTableActionsTemplate').content.firstElementChild.cloneNode(true);
+        actions.querySelector('.remove-context-item').remove();
+        const primary = actions.querySelector('.make-context-primary');
+        primary.setAttribute('aria-label', 'Make this repository the primary repository');
+        primary.addEventListener('click', () => {
+            clearPrimaryRepository();
+            primaryRequestField = index;
+            renderContextTable();
+            contextError.textContent = '';
+            actions.querySelector('.context-primary-status').focus();
+        });
+        requestPrimaryActions.set(index, actions);
+        return actions;
+    }
+
+    // the request fields that are repositories; the first is the primary one by default, as the one the agent asks for
+    function requestRepositoryIndexes() {
+        return requestFields.flatMap((field, index) => field.type === 'GITHUB_REPOSITORY' ? [index] : []);
+    }
+
+    function repositoryCount() {
+        return requestRepositoryIndexes().length
+            + contextItems.filter(item => item.type === 'GITHUB_REPOSITORY').length;
     }
 
     function updateContextItem(card) {
@@ -409,10 +488,15 @@
         return owner + '/' + repo.replace(/\.git$/, '') + (number ? '#' + number : '');
     }
 
-    function setPrimaryRepository(primary) {
+    function clearPrimaryRepository() {
         for (const item of contextItems) {
             if (item.type === 'GITHUB_REPOSITORY') delete item.primary;
         }
+        primaryRequestField = -1;
+    }
+
+    function setPrimaryRepository(primary) {
+        clearPrimaryRepository();
         primary.primary = true;
     }
 
@@ -420,22 +504,37 @@
         const row = byId('contextTableRowTemplate').content.firstElementChild.cloneNode(true);
         row.querySelector('.context-table-label').textContent = contextItemLabel(item);
         row.querySelector('.context-table-value').textContent = item.value;
+        if (typeof item.ref === 'string' && item.ref) {
+            const ref = document.createElement('small');
+            ref.className = 'context-table-ref';
+            ref.textContent = 'Branch, tag, or commit: ' + item.ref;
+            row.cells[1].append(ref);
+        }
         return row;
     }
 
-    function renderResponseTable(context) {
-        if (!context?.items?.length) return document.createTextNode('No response items.');
+    // the actions of a context table row, on its value's line, at the right
+    function appendValueActions(row, actions) {
+        const value = row.querySelector('.context-table-value');
+        const content = document.createElement('div');
+        content.className = 'value-actions';
+        value.replaceWith(content);
+        content.append(value, actions);
+    }
+
+    // a read-only table of context items: text with a copy button, http(s) URLs as links
+    function renderItemsTable(items) {
         const table = document.createElement('table');
         table.className = 'context-table';
         const heading = table.createTHead().insertRow();
-        for (const text of ['Description', 'Value']) {
+        for (const text of ['Description or name', 'Value']) {
             const header = document.createElement('th');
             header.scope = 'col';
             header.textContent = text;
             heading.append(header);
         }
         const rows = table.createTBody();
-        for (const item of context.items) {
+        for (const item of items) {
             const row = createContextTableRow(item);
             const value = row.querySelector('.context-table-value');
             rows.append(row);
@@ -445,19 +544,8 @@
                 button.className = 'secondary';
                 button.textContent = 'Copy';
                 button.setAttribute('aria-label', 'Copy ' + contextItemLabel(item));
-                button.addEventListener('click', async () => {
-                    try {
-                        await navigator.clipboard.writeText(item.value);
-                        button.textContent = 'Copied';
-                    } catch {
-                        button.textContent = 'Copy failed';
-                    }
-                    window.setTimeout(() => { button.textContent = 'Copy'; }, 1500);
-                });
-                const content = document.createElement('div');
-                content.className = 'response-copy';
-                content.append(value, button);
-                row.cells[1].append(content);
+                button.addEventListener('click', () => void copyText(button, item.value));
+                appendValueActions(row, button);
             } else {
                 let url;
                 try {
@@ -479,60 +567,44 @@
     }
 
     function renderContextTable() {
-        const repositoryCount = contextItems.filter(item => item.type === 'GITHUB_REPOSITORY').length;
+        const repositories = repositoryCount();
         const tableRows = contextItems.map((item, index) => {
             const row = createContextTableRow(item);
-            const title = row.querySelector('.context-table-label');
-            const label = document.createElement('label');
-            const select = document.createElement('input');
-            select.type = 'radio';
-            select.name = 'contextItemSelection';
-            select.className = 'context-item-choice';
-            select.checked = item === selectedContextItem;
-            select.addEventListener('change', () => {
-                selectedContextItem = item;
-                removeSelectedContextButton.disabled = false;
+            const actions = byId('contextTableActionsTemplate').content.firstElementChild.cloneNode(true);
+            actions.querySelector('.context-primary-status').hidden = !item.primary;
+            const primary = actions.querySelector('.make-context-primary');
+            primary.hidden = item.type !== 'GITHUB_REPOSITORY' || repositories < 2 || item.primary === true;
+            primary.setAttribute('aria-label', 'Make ' + contextItemLabel(item) + ' the primary repository');
+            primary.addEventListener('click', () => {
+                setPrimaryRepository(item);
+                renderContextTable();
+                contextError.textContent = '';
+                contextTableBody.children[index].querySelector('.context-primary-status').focus();
             });
-            label.append(select, title.textContent);
-            title.replaceChildren(label);
-            row.addEventListener('click', event => {
-                if (event.target.closest('button, input, label') || window.getSelection()?.toString()) return;
-                select.focus({preventScroll: true});
-                select.click();
-            });
-            if (item.type === 'GITHUB_REPOSITORY' && (repositoryCount > 1 || item.primary)) {
-                const actions = byId('contextTableActionsTemplate').content.firstElementChild.cloneNode(true);
-                actions.querySelector('.context-primary-status').hidden = !item.primary;
-                const primary = actions.querySelector('.make-context-primary');
-                primary.hidden = item.primary === true;
-                primary.setAttribute('aria-label', 'Make ' + contextItemLabel(item) + ' the primary repository');
-                primary.addEventListener('click', () => {
-                    setPrimaryRepository(item);
-                    renderContextTable();
-                    contextError.textContent = '';
-                    contextTableBody.children[index].querySelector('.context-primary-status').focus();
-                });
-                row.cells[1].append(actions);
-            }
+            const remove = actions.querySelector('.remove-context-item');
+            remove.setAttribute('aria-label', 'Remove ' + contextItemLabel(item));
+            remove.addEventListener('click', () => removeContextItem(index));
+            appendValueActions(row, actions);
             return row;
         });
         contextTableBody.replaceChildren(...tableRows);
         contextTable.hidden = tableRows.length === 0;
-        removeSelectedContextButton.hidden = contextTable.hidden;
-        removeSelectedContextButton.disabled = !selectedContextItem;
+        for (const [index, actions] of requestPrimaryActions) {
+            actions.hidden = repositories < 2;
+            actions.querySelector('.context-primary-status').hidden = index !== primaryRequestField;
+            actions.querySelector('.make-context-primary').hidden = index === primaryRequestField;
+        }
     }
 
-    removeSelectedContextButton.addEventListener('click', () => {
-        if (!selectedContextItem) return;
-        const index = contextItems.indexOf(selectedContextItem);
-        contextItems.splice(index, 1);
-        selectedContextItem = null;
+    function removeContextItem(index) {
+        const [removed] = contextItems.splice(index, 1);
+        if (removed.primary) primaryRequestField = requestRepositoryIndexes()[0] ?? -1;
         renderContextTable();
         contextError.textContent = '';
         const neighbor = contextTableBody.children[Math.min(index, contextItems.length - 1)];
-        (neighbor?.querySelector('.context-item-choice')
+        (neighbor?.querySelector('.remove-context-item')
             ?? contextItemEditor.querySelector('.context-type') ?? addContextButton).focus();
-    });
+    }
 
     function closeContextItemEditor() {
         contextItemEditor.replaceChildren();
@@ -582,7 +654,8 @@
     }
 
     function builderItems() {
-        return [...requestItems(requestFields, requestFieldValues()), ...contextItems];
+        const primary = repositoryCount() > 1 ? primaryRequestField : -1;
+        return [...requestItems(requestFields, requestFieldValues(), primary), ...contextItems];
     }
 
     function readBuilderContext() {
@@ -620,6 +693,7 @@
     function showContextMode(raw) {
         contextBuilder.hidden = raw;
         contextBuilder.disabled = raw;
+        byId('contextBuilderTools').hidden = raw;
         byId('contextJson').hidden = !raw;
         byId('useContextBuilder').setAttribute('aria-pressed', String(!raw));
         byId('useContextJson').setAttribute('aria-pressed', String(raw));
@@ -662,7 +736,7 @@
         if (!contextBuilder.hidden) return;
         const context = readContextJson();
         if (context === undefined) return;
-        const {values, rest: items} = takeRequestValues(requestFields, context?.items ?? []);
+        const {values, rest: items, primary} = takeRequestValues(requestFields, context?.items ?? []);
         if (context && (Object.keys(context).length !== 1 || !items.every(canEditInBuilder))) {
             contextError.textContent = 'This draft uses fields or item types the builder cannot edit. Continue in Raw JSON.';
             return;
@@ -675,9 +749,14 @@
             for (const [key, value] of Object.entries(partValues)) requestInputs[index][key].value = value;
         });
         contextItems = items;
-        selectedContextItem = null;
+        primaryRequestField = primary >= 0 || items.some(item => item.primary) ? primary
+            : requestRepositoryIndexes()[0] ?? -1;
         renderContextTable();
         showContextMode(false);
+    });
+    byId('copyContext').addEventListener('click', event => {
+        const text = contextBuilder.hidden ? contextInput.value : JSON.stringify({items: builderItems()}, null, 2);
+        void copyText(event.currentTarget, text);
     });
     contextBuilder.closest('.context-editor').addEventListener('input', () => { contextError.textContent = ''; });
     agentSelect.addEventListener('change', () => {
@@ -696,12 +775,12 @@
         }
         const agentContext = rawMode ? readContextJson() : readBuilderContext();
         if (agentContext === undefined) return;
-        if (!rawMode) {
-            // only the added items can be made primary
-            const repos = contextItems.filter(item => item.type === 'GITHUB_REPOSITORY');
+        if (!rawMode && agentContext) {
+            const repos = agentContext.items.filter(item => item.type === 'GITHUB_REPOSITORY');
             if (repos.length > 1 && repos.filter(item => item.primary).length !== 1) {
                 contextError.textContent = 'Choose one primary repository when adding multiple repositories.';
-                contextTableBody.querySelector('.make-context-primary:not([hidden])')?.focus();
+                contextBuilder.querySelector('.context-item-actions:not([hidden]) > .make-context-primary:not([hidden])')
+                    ?.focus();
                 return;
             }
         }
@@ -714,7 +793,6 @@
                     actorDeviceId: null, agentResponseWaiterDeviceId: null, loggingLevel: byId('level').value})});
             byId('startForm').reset();
             contextItems = [];
-            selectedContextItem = null;
             renderContextTable();
             showContextMode(false);
             byId('account').value = ACTOR_ACCOUNT_ID;

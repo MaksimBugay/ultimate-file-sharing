@@ -98,6 +98,7 @@
     <div class="context-item-actions">
         <small class="context-primary-status" tabindex="-1" hidden>Primary repository</small>
         <button type="button" class="secondary make-context-primary" hidden>Make primary</button>
+        <button type="button" class="secondary remove-context-item">Remove</button>
     </div>
 </template>
 <dialog id="startDialog" aria-labelledby="startTitle">
@@ -125,15 +126,17 @@
                         <tbody id="contextItems"></tbody>
                     </table>
                     <div id="contextItemEditor"></div>
-                    <div class="context-table-tools">
-                        <button type="button" id="addContextItem" class="secondary" aria-expanded="false" aria-controls="contextItemEditor"><span aria-hidden="true">＋</span> Add item</button>
-                        <button type="button" id="removeSelectedContextItem" class="secondary" hidden disabled>Remove selected item</button>
-                    </div>
                 </fieldset>
                 <div id="contextJson" hidden>
                     <label for="context">Context JSON</label>
                     <textarea rows="8" spellcheck="false" id="context" placeholder='{"items": [{"type": "STRING", "name": "task", "value": "Summarize the changes"}]}'></textarea>
                 </div>
+            </div>
+            <div class="context-actions">
+                <div class="context-table-tools" id="contextBuilderTools">
+                    <button type="button" id="addContextItem" class="secondary" aria-expanded="false" aria-controls="contextItemEditor"><span aria-hidden="true">＋</span> Add item</button>
+                </div>
+                <button type="button" class="secondary" id="copyContext" aria-label="Copy agent context">Copy</button>
             </div>
             <p id="contextError" role="alert"></p>
         </section>
@@ -143,7 +146,15 @@
 </dialog>
 <dialog id="infoDialog" aria-labelledby="infoTitle">
     <header><h2 id="infoTitle"></h2><button class="close" aria-label="Close">×</button></header>
-    <p id="infoSession"></p><div id="infoBody" aria-live="polite"></div>
+    <p id="infoSession"></p>
+    <div id="infoTools" class="context-tools" hidden>
+        <div class="context-modes" role="group" aria-label="Display mode">
+            <button type="button" class="secondary" id="showInfoTable" aria-pressed="true">Table</button>
+            <button type="button" class="secondary" id="showInfoJson" aria-pressed="false">Raw JSON</button>
+        </div>
+        <button type="button" class="secondary" id="copyInfo">Copy</button>
+    </div>
+    <div id="infoBody" aria-live="polite"></div>
 </dialog>
 </body>
 </html>

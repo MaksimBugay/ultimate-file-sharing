@@ -67,6 +67,17 @@ test('a repository with a required branch has a part for each, labelled by type 
     [{ type: 'GITHUB_REPOSITORY', value: 'https://github.com/acme/shop.git', ref: 'feature/x' }]);
 });
 
+test('the requested repository is marked primary only when asked to, and read back from raw JSON', () => {
+  const fields = helpers.readRequestFields(encode(repositorySchema));
+  const values = [{ value: 'https://github.com/acme/shop.git', ref: 'feature/x' }];
+  const primary = { type: 'GITHUB_REPOSITORY', value: 'https://github.com/acme/shop.git', ref: 'feature/x', primary: true };
+  assert.deepEqual(plain(helpers.requestItems(fields, values, 0)), [primary]);
+  const other = { type: 'GITHUB_REPOSITORY', value: 'https://github.com/acme/lib.git' };
+  const taken = helpers.takeRequestValues(fields, [primary, other]);
+  assert.deepEqual(plain(taken), { values, rest: [other], primary: 0 });
+  assert.equal(helpers.takeRequestValues(fields, [{ ...primary, primary: false }]).primary, -1);
+});
+
 test('no fields without a schema or for one the builder cannot fill in', () => {
   assert.deepEqual(plain(helpers.readRequestFields(null)), []);
   assert.deepEqual(plain(helpers.readRequestFields('not base64!')), []);
