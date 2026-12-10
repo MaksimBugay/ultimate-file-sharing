@@ -159,11 +159,19 @@
         sessionList.style.setProperty('--room-height', `${height}px`);
     }
 
+    function collapseExpandedRow() {
+        if (!expandedRow) return;
+        expandedRow.room.hidden = true;
+        expandedRow.room.replaceChildren();
+        expandedRow.toggle.setAttribute('aria-expanded', 'false');
+        expandedRow = null;
+    }
+
     function createRow(session) {
         const node = byId('rowTemplate').content.firstElementChild.cloneNode(true);
         const toggle = node.querySelector('.toggle');
         const room = node.querySelector('.room');
-        const row = {session, room, toggle};
+        const row = {session, node, room, toggle};
         room.id = 'room-' + session.sessionId;
         toggle.setAttribute('aria-controls', room.id);
         const agent = node.querySelector('.agent');
@@ -179,12 +187,7 @@
         time.title = 'Created ' + created.toLocaleString();
         toggle.addEventListener('click', () => {
             const wasExpanded = expandedRow === row;
-            if (expandedRow) {
-                expandedRow.room.hidden = true;
-                expandedRow.room.replaceChildren();
-                expandedRow.toggle.setAttribute('aria-expanded', 'false');
-                expandedRow = null;
-            }
+            collapseExpandedRow();
             if (wasExpanded) return;
 
             if (sessionList.firstElementChild !== node) {
@@ -296,11 +299,12 @@
         renderCount();
     }
 
-    // A session started from this page shows at once, as running: /start returns once its executor started it, while
-    // the next list may take a while, since it asks every executor for its sessions' status.
+    // A session started from this page shows at once, first, as running: /start returns once its executor started it,
+    // while the next list may take a while, since it asks every executor for its sessions' status.
     function addStartedSession(session) {
         if (rows.has(session.sessionId)) return;
         const row = createRow(session);
+        sessionList.prepend(row.node);
         row.startedAt = Date.now();
         rows.set(session.sessionId, row);
         updateRow(row, session);
@@ -347,6 +351,7 @@
     let agentLoad = 0;
     byId('newSession').addEventListener('click', async () => {
         const version = ++agentLoad;
+        collapseExpandedRow();
         startDialog.showModal();
         agentSelect.options.length = 0;
         renderRequestFields();
@@ -910,7 +915,6 @@
             showContextMode(false);
             byId('account').value = ACTOR_ACCOUNT_ID;
             startDialog.close();
-            byId('notice').textContent = 'Started session ' + result.sessionId;
             void refresh(true);
         } catch (error) {
             startProgress.hidden = true;
