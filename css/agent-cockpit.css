@@ -17,11 +17,11 @@ body { justify-content: flex-start; height: 100dvh; min-height: 0; }
 }
 .session-table:not(:has(.session)) { display: none; }
 #sessions { --room-height: 60dvh; display: grid; gap: 6px; }
-.session-table-header, .session { min-width: 1168px; }
+.session-table-header, .session { min-width: 1250px; }
 .session { border: 1px solid #314664; background: #142237; border-radius: 14px; }
 .session-table-header, .row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 172px;
+    grid-template-columns: minmax(0, 1fr) 172px 72px;
     align-items: center;
     gap: 10px;
     padding: 6px 12px;
@@ -106,6 +106,91 @@ time, code, small, #infoSession, #listStatus { color: #afc0d2; font-size: .79rem
 }
 .secondary, .close { border: 1px solid #3b5373; border-radius: 9px; padding: 8px 12px; background: #1b2e47; color: #d7e7fb; font-size: .84rem; }
 .secondary:hover:enabled, .close:hover { background: #294465; }
+/* a three-pole knife switch on a red plate: the copper blades sit in the upper jaws while the session can be aborted,
+   and the lever is pulled down out of them once it is aborted or has ended; the gradients are the page's #switch* defs */
+.svg-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+.kill-switch {
+    display: grid;
+    place-items: center;
+    width: 72px;
+    height: 72px;
+    padding: 0;
+    border: 1px solid #3b5373;
+    border-radius: 14px;
+    background: #101c2d;
+    cursor: pointer;
+}
+.kill-switch svg { width: 64px; height: 64px; overflow: visible; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.kill-switch-plate { fill: url(#switchPlate); stroke: #4d0a11; stroke-width: .8; }
+.kill-switch-bolts { stroke: #3a070c; stroke-width: 1.9; }
+.kill-switch-porcelain { fill: url(#switchPorcelain); stroke: #6f6a61; stroke-width: .4; }
+.kill-switch-copper { fill: url(#switchCopper); }
+.kill-switch-bridge { stroke: #c3ccd7; stroke-width: 1.7; }
+.kill-switch-knob { fill: url(#switchKnob); stroke: #000; stroke-width: .3; }
+.kill-switch-pins { stroke: #5d6877; stroke-width: 1.5; }
+.kill-switch-lever {
+    transform-box: view-box;
+    transform-origin: 16px 24.4px;
+    transition: transform .38s cubic-bezier(.4, 1.5, .5, 1), filter .38s;
+}
+.kill-switch:hover:enabled { border-color: #ff6876; background: #2a1824; }
+.kill-switch:hover:enabled .kill-switch-lever { transform: scaleY(.9); }
+.kill-switch[data-switch=off] .kill-switch-lever { transform: scaleY(-.3); filter: saturate(.3) brightness(.85); }
+.kill-switch[data-switch=off] :is(.kill-switch-plate, .kill-switch-contacts) { filter: saturate(.45) brightness(.8); }
+/* the start's progress: a copper bar, current running along it, on the knife switch's red plate */
+.start-progress {
+    position: relative;
+    height: 16px;
+    margin-top: 16px;
+    padding: 3px 13px;
+    border: 1px solid #4d0a11;
+    border-radius: 8px;
+    background: linear-gradient(#c22a35, #7c111b);
+    box-shadow: 0 2px 6px #0006;
+}
+.start-progress[hidden] { display: none; }
+.start-progress::before, .start-progress::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    width: 5px;
+    height: 5px;
+    margin-top: -2.5px;
+    border-radius: 50%;
+    background: #3a070c;
+    box-shadow: inset 0 1px 0 #ffffff2e;
+}
+.start-progress::before { left: 4px; }
+.start-progress::after { right: 4px; }
+.start-progress-track {
+    display: block;
+    height: 100%;
+    overflow: hidden;
+    border-radius: 4px;
+    background: #1a0a0e;
+    box-shadow: inset 0 1px 2px #000c;
+}
+.start-progress-fill {
+    display: block;
+    width: 0;
+    height: 100%;
+    border-radius: 4px;
+    background: repeating-linear-gradient(-45deg, #ffffff00 0 5px, #ffffff38 5px 10px) 0 0 / 14px 14px,
+                linear-gradient(#ffdcab, #f0ad66 40%, #a65a26);
+    box-shadow: 0 0 8px #ffb15caa;
+    animation: start-current .6s linear infinite;
+}
+/* one pass takes about a usual start; a longer start starts over from empty */
+.start-progress.running .start-progress-fill { animation: start-fill 7s linear infinite, start-current .6s linear infinite; }
+.start-progress.done .start-progress-fill { width: 100%; transition: width .25s ease-out; }
+@keyframes start-fill { from { width: 0; } to { width: 100%; } }
+@keyframes start-current { to { background-position: 14px 0, 0 0; } }
+@media (prefers-reduced-motion: reduce) { .start-progress-fill { animation: none; } }
+.danger-button { border: 1px solid #ff6876; border-radius: 9px; padding: 8px 14px; background: #8f1d2c; color: #fff; font-weight: 700; }
+.danger-button:hover:enabled { background: #a92538; }
+#abortSession { color: #afc0d2; font-size: .79rem; overflow-wrap: anywhere; }
+#abortStatus { color: #ffb1b8; font-size: .85rem; }
+@media (prefers-reduced-motion: reduce) { .kill-switch-lever { transition: none; } }
 .room { position: sticky; left: 0; width: min(100%, 100cqi - 2px); height: var(--room-height); }
 .room iframe { display: block; width: 100%; height: 100%; border: 0; border-top: 1px solid #314664; border-radius: 0 0 14px 14px; }
 dialog { width: min(540px, 94vw); max-height: 90dvh; padding: 24px; color: inherit; background: #17263b; border: 1px solid #486383; border-radius: 18px; }

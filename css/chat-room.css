@@ -31,6 +31,8 @@ body.chat-page {
 @supports (width: 1cqi) {
     .chat-title h1 { font-size: clamp(.7rem, calc((100cqi - 64px) / 10), 1.65rem); }
 }
+/* a session room's title only names its view (logs or Q&A): the session id under it is what matters */
+.chat-title h1.chat-session-title { font-size: .63rem; letter-spacing: .02em; }
 .chat-channel {
     overflow: hidden;
     max-width: 100%;

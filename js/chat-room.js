@@ -865,6 +865,7 @@
         if (sessionView) {
             baseTitle = SESSION_TAB_TITLE;
             ui.title.textContent = VIEW_TITLES[sessionView];
+            ui.title.classList.add('chat-session-title');
         }
         pageTitle = sessionView ? baseTitle : `${params.channelId} · ${baseTitle}`;
         document.title = pageTitle;

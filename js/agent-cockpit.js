@@ -4,6 +4,8 @@
     const ACTOR_ACCOUNT_ID = 'MBugai';
     const REFRESH_MS = 10000;
     const PROVIDER_NAMES = new Map([['CLAUDE_CODE', 'Anthropic'], ['CODEX', 'OpenAI']]);
+    // a session in one of these can't be aborted any more
+    const ENDED_STATES = new Set(['DONE', 'KILLED']);
     const byId = id => document.getElementById(id);
     const rows = new Map();
     const providersByAgent = new Map();
@@ -14,6 +16,7 @@
     const startDialog = byId('startDialog');
     const agentSelect = byId('agent');
     const infoDialog = byId('infoDialog');
+    const abortDialog = byId('abortDialog');
     const contextBuilder = byId('contextBuilder');
     const contextTable = byId('contextTable');
     const contextTableBody = byId('contextItems');
@@ -44,9 +47,12 @@
         const response = await fetch(BACKEND_BASE_URL + path, {cache: 'no-store', ...options});
         if (!response.ok) {
             const error = await response.json().catch(() => null);
-            throw new Error(error?.message || `Request failed (HTTP ${response.status})`);
+            throw Object.assign(new Error(error?.message || `Request failed (HTTP ${response.status})`),
+                {status: response.status});
         }
-        return response.json();
+        // a 202 may come with a body (/start) or without (/agent-cockpit/abort-session)
+        const text = await response.text();
+        return text ? JSON.parse(text) : null;
     }
 
     function setProviderIcon(icon, harnessProvider) {
@@ -207,43 +213,123 @@
         row.response = node.querySelector('.response');
         node.querySelector('.context').addEventListener('click', () => showInfo(row.session, false));
         row.response.addEventListener('click', () => showInfo(row.session, true));
+        row.killSwitch = node.querySelector('.kill-switch');
+        row.killSwitch.setAttribute('aria-label', `Abort ${session.agent} session ${session.sessionId}`);
+        row.killSwitch.addEventListener('click', () => confirmAbort(row));
         sessionList.append(node);
         return row;
     }
 
-    function renderSessions(parents) {
+    // aborting: the abort was accepted; the switch stays open until the session is reported as ended
+    function updateKillSwitch(row) {
+        const ended = ENDED_STATES.has(row.session.state);
+        row.killSwitch.dataset.switch = ended || row.aborting ? 'off' : 'on';
+        row.killSwitch.disabled = ended || row.aborting === true;
+        row.killSwitch.title = ended ? 'Session ended' : row.aborting ? 'Abort requested' : 'Abort session';
+    }
+
+    let abortRow = null;
+    function confirmAbort(row) {
+        abortRow = row;
+        byId('abortSession').textContent = row.session.agent + ' · ' + row.session.sessionId;
+        byId('abortStatus').textContent = '';
+        byId('confirmAbort').disabled = false;
+        abortDialog.showModal();
+    }
+
+    byId('confirmAbort').addEventListener('click', async () => {
+        const row = abortRow;
+        if (!row || row.aborting || ENDED_STATES.has(row.session.state)) return;
+        byId('confirmAbort').disabled = true;
+        byId('abortStatus').textContent = 'Aborting…';
+        try {
+            await request('/agent-cockpit/abort-session', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({sessionId: row.session.sessionId, actorAccountId: ACTOR_ACCOUNT_ID})});
+            row.aborting = true;
+            updateKillSwitch(row);
+            byId('notice').textContent = 'Abort requested for session ' + row.session.sessionId;
+            if (abortRow === row) abortDialog.close();
+            void refresh(true);
+        } catch (error) {
+            const message = error.status === 404 ? 'This session is no longer running.'
+                : 'Could not abort the session. ' + error.message;
+            if (abortRow !== row) {
+                byId('notice').textContent = `Session ${row.session.sessionId}: ${message}`;
+                return;
+            }
+            byId('abortStatus').textContent = message;
+            byId('confirmAbort').disabled = error.status === 404;
+        }
+    });
+    abortDialog.addEventListener('close', () => { abortRow = null; });
+
+    function updateRow(row, session) {
+        row.session = session;
+        const state = session.state || 'UNKNOWN';
+        row.state.dataset.state = state;
+        row.state.classList.toggle('expert', session.waitingForExpert === true);
+        const stateLabel = state.replaceAll('_', ' ');
+        row.stateLabel.textContent = row.stateLabel.title = stateLabel;
+        row.response.disabled = session.responseAvailable !== true;
+        updateKillSwitch(row);
+    }
+
+    function renderCount() {
+        byId('count').textContent = String(rows.size);
+        byId('listStatus').textContent = rows.size ? '' : 'No registered sessions.';
+    }
+
+    // requestedAt: when the list was asked for; a session started here after that isn't in it yet, so isn't ended
+    function renderSessions(parents, requestedAt) {
         const currentSessions = new Map(parents.map(session => [session.sessionId, session]));
         for (const [id, session] of currentSessions) {
             if (!rows.has(id)) rows.set(id, createRow(session));
         }
         for (const [id, row] of rows) {
-            const session = currentSessions.get(id) ?? {
-                ...row.session, state: 'DONE', responseAvailable: true, waitingForExpert: false
-            };
-            row.session = session;
-            const state = session.state || 'UNKNOWN';
-            row.state.dataset.state = state;
-            row.state.classList.toggle('expert', session.waitingForExpert === true);
-            const stateLabel = state.replaceAll('_', ' ');
-            row.stateLabel.textContent = row.stateLabel.title = stateLabel;
-            row.response.disabled = session.responseAvailable !== true;
+            const session = currentSessions.get(id);
+            if (session) {
+                updateRow(row, session);
+            } else if (!(row.startedAt > requestedAt)) {
+                updateRow(row, {...row.session, state: 'DONE', responseAvailable: true, waitingForExpert: false});
+            }
         }
-        byId('count').textContent = String(rows.size);
-        byId('listStatus').textContent = rows.size ? '' : 'No registered sessions.';
+        renderCount();
+    }
+
+    // A session started from this page shows at once, as running: /start returns once its executor started it, while
+    // the next list may take a while, since it asks every executor for its sessions' status.
+    function addStartedSession(session) {
+        if (rows.has(session.sessionId)) return;
+        const row = createRow(session);
+        row.startedAt = Date.now();
+        rows.set(session.sessionId, row);
+        updateRow(row, session);
+        renderCount();
     }
 
     let refreshing = false;
-    async function refresh() {
-        if (refreshing) return;
+    let refreshAgain = false;
+    // afterChange: a session was just started or aborted, so a refresh already running may have read the list before
+    // it and one more follows; the periodic refresh just skips
+    async function refresh(afterChange = false) {
+        if (refreshing) {
+            refreshAgain ||= afterChange === true;
+            return;
+        }
         refreshing = true;
         void loadAgents().catch(() => {});
         try {
+            const requestedAt = Date.now();
             const data = await request('/agent-cockpit/sessions');
-            renderSessions(data.agentSessions);
+            renderSessions(data.agentSessions, requestedAt);
         } catch (error) {
             byId('listStatus').textContent = 'Could not refresh sessions. ' + error.message;
         } finally {
             refreshing = false;
+            if (refreshAgain) {
+                refreshAgain = false;
+                void refresh();
+            }
         }
     }
 
@@ -764,6 +850,27 @@
         contextError.textContent = '';
     });
 
+    const startProgress = byId('startProgress');
+    const startProgressFill = startProgress.querySelector('.start-progress-fill');
+    // A start takes some seconds, how many isn't known: the bar fills in 7 s and starts over meanwhile, and fills up
+    // from where it is once the executor started the session.
+    function showStartProgress() {
+        startProgress.classList.remove('running', 'done');
+        startProgressFill.style.width = '';
+        startProgress.hidden = false;
+        startProgress.classList.add('running');
+    }
+
+    async function finishStartProgress() {
+        // the animation's width, kept as the fill's own, so it transitions from there
+        startProgressFill.style.width = getComputedStyle(startProgressFill).width;
+        startProgress.classList.replace('running', 'done');
+        void startProgressFill.offsetWidth;
+        startProgressFill.style.width = '';
+        await new Promise(resolve => window.setTimeout(resolve, 250));
+        startProgress.hidden = true;
+    }
+
     let starting = false;
     byId('startForm').addEventListener('submit', async event => {
         event.preventDefault();
@@ -787,10 +894,16 @@
         starting = true;
         byId('submitStart').disabled = true;
         byId('startStatus').textContent = 'Starting session…';
+        showStartProgress();
         try {
+            const agent = agentSelect.value;
+            const loggingLevel = byId('level').value;
             const result = await request('/start', {method: 'POST', headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({agent: agentSelect.value, agentContext, actorAccountId: ACTOR_ACCOUNT_ID,
-                    actorDeviceId: null, agentResponseWaiterDeviceId: null, loggingLevel: byId('level').value})});
+                body: JSON.stringify({agent, agentContext, actorAccountId: ACTOR_ACCOUNT_ID,
+                    actorDeviceId: null, agentResponseWaiterDeviceId: null, loggingLevel})});
+            addStartedSession({sessionId: result.sessionId, agent, agentContext, loggingLevel, createdAt: Date.now(),
+                state: 'RUNNING', responseAvailable: false, waitingForExpert: false});
+            await finishStartProgress();
             byId('startForm').reset();
             contextItems = [];
             renderContextTable();
@@ -798,8 +911,9 @@
             byId('account').value = ACTOR_ACCOUNT_ID;
             startDialog.close();
             byId('notice').textContent = 'Started session ' + result.sessionId;
-            void refresh();
+            void refresh(true);
         } catch (error) {
+            startProgress.hidden = true;
             byId('startStatus').textContent = 'Could not start session. ' + error.message;
         } finally {
             starting = false;
