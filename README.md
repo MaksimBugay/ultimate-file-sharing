@@ -1,9 +1,25 @@
 # ultimate-file-sharing
 share any file from you machine in two clicks 
 
-## Comagents session logs
+## Comagents cockpit
 
 Open `agent-cockpit.html` with the Comagents backend running on `localhost:8088`.
+
+### Explore an agent
+
+Choose **Start agent session**, select an agent, then click the info button beside
+the selector to read its description. For Comagents scenarios, **Scenario flow**
+shows the stages, decisions and session limit. Start at stage 0 and follow the
+arrows. The first matching route wins. If no route matches, the run ends.
+
+Expand a green decision to see its condition and context mapping. Purple arrows
+show returns. Select a numbered link to jump to a stage when a connecting line
+would cross another route. Each stage has its own info button, including stages
+that run another scenario. Close the dialog or press **Esc** to return to the
+previous graph with its scroll position and expanded decisions intact.
+
+### Session logs
+
 Expand a session to see its logs. In supported browsers, use the button beside Home
 to enter fullscreen. Press **Esc** or use the same button to return.
 

@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+const AgentMetadata = require('../js/agent-metadata.js');
 
 const source = fs.readFileSync(require.resolve('../js/agent-cockpit.js'), 'utf8');
 const start = source.indexOf('    // The items an agent\'s request schema');
@@ -10,7 +11,7 @@ assert.ok(start >= 0 && end > start, 'request schema helpers not found in agent-
 const constants = source.match(/const contextTypes = new Map\(\[[\s\S]*?]\);\n/)[0];
 
 const helpers = (() => {
-  const context = vm.createContext({ atob, TextDecoder, Uint8Array, JSON, RegExp, Number, Array, Object, Map, Set });
+  const context = vm.createContext({ AgentMetadata, JSON, RegExp, Number, Array, Object, Map, Set });
   vm.runInContext(constants + source.slice(start, end)
     + '\nthis.helpers = {readRequestFields, isLeftOut, requestValueError, requestItems, takeRequestValues};', context);
   return context.helpers;

@@ -207,7 +207,11 @@ dialog header { justify-content: space-between; }
 dialog h2 { font-size: 1.2rem; }
 dialog label { display: block; margin-top: 15px; font-size: .85rem; }
 dialog input, dialog select, dialog textarea { display: block; width: 100%; padding: 10px; margin-top: 5px; background: #101c2d; border: 1px solid #3b5373; color: inherit; border-radius: 8px; font: inherit; }
-#agent { font-size: .85rem; }
+.agent-picker { display: grid; grid-template-columns: minmax(0, 1fr) 40px; gap: 8px; margin-top: 5px; }
+#agent { margin-top: 0; min-width: 0; font-size: .85rem; }
+#agentInfo { width: 100%; height: auto; border-radius: 8px; color: #a6caff; }
+.agent-description-dialog h2 { overflow-wrap: anywhere; }
+.agent-description { margin: 12px 0 0; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .provider-icon {
     display: inline-block;
     flex: none;
@@ -231,6 +235,7 @@ dialog input, dialog select, dialog textarea { display: block; width: 100%; padd
 @supports (appearance: base-select) and selector(select::picker(select)) {
     #agent, #agent::picker(select) { appearance: base-select; }
     #agent { display: flex; align-items: center; gap: 8px; }
+    #agent > button { min-width: 0; }
     #agent::picker-icon { flex: none; margin-inline-start: auto; }
     #agent:has(option[data-provider]:checked) { padding-inline-start: 10px; background: #101c2d; }
     #agent::picker(select) {
@@ -243,7 +248,9 @@ dialog input, dialog select, dialog textarea { display: block; width: 100%; padd
     }
     #agent option { padding: 8px 10px; border-radius: 5px; }
     #agent option:hover, #agent option:focus-visible { background: #294465; }
-    #agent .agent-selection, #agent option { display: flex; align-items: center; gap: 8px; }
+    #agent option { display: flex; align-items: center; gap: 8px; }
+    #agent .agent-selection { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .agent-selection .provider-icon { margin-right: 8px; vertical-align: middle; }
 }
 dialog textarea, pre { font-family: ui-monospace, monospace; }
 dialog textarea { resize: vertical; }
@@ -318,4 +325,11 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 14px; border-radi
     #startForm > label, #startForm > .fields > label { margin-top: 8px; }
     .context-editor { margin-top: 12px; }
     #startForm > footer { margin-top: 10px; }
+}
+
+/* The header stays available even when a long scenario or expanded rule needs scrolling. */
+.agent-description-dialog[open] { display: flex; flex-direction: column; overflow: hidden; }
+.agent-description-body { overflow: auto; overscroll-behavior: contain; }
+@media (max-width: 650px) {
+    .agent-description-dialog { padding: 14px; }
 }

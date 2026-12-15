@@ -1,0 +1,131 @@
+/* A central path, a return lane on the left and alternative destinations on the right. */
+.agent-description-dialog:has(.agent-scenario:not([hidden])) {
+    width: min(810px, 95vw);
+    max-height: calc(100dvh - 32px);
+}
+.agent-scenario:not([hidden]) { margin-top: 20px; padding-top: 16px; border-top: 1px solid #354b68; }
+.agent-description-dialog:has(.agent-scenario:not([hidden])) .agent-description { font-size: .91rem; color: #d3e1f3; }
+.flow-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px; margin-bottom: 12px; }
+.flow-heading h3 { margin: 0; font-size: 1rem; }
+.flow-heading span { font-size: .8rem; color: #adc3df; }
+.flow-graph {
+    --left: 0px;
+    --right: 0px;
+    --wire: #729bd1;
+    --return: #c19aff;
+    display: grid;
+    grid-template-columns: var(--left) minmax(0, 420px) var(--right);
+    justify-content: center;
+    background: radial-gradient(#243754 1px, transparent 1px) 0 0 / 16px 16px #0e1a2c;
+    padding: 22px 16px;
+    border: 1px solid #314664;
+    border-radius: 14px;
+    font-size: .85rem;
+    overflow-wrap: anywhere;
+}
+.flow-graph.has-loops { --left: 82px; }
+.flow-graph.has-branches { --right: 145px; }
+.flow-graph > * { grid-column: 2; min-width: 0; }
+.flow-stage {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 15px 10px 10px;
+    border: 1px solid #527cb2;
+    border-radius: 12px;
+    background: linear-gradient(110deg, #213e65, #182d49);
+    box-shadow: 0 3px 10px #050e1d40;
+    font-size: .94rem;
+}
+.flow-stage:focus { outline: 2px solid #c19aff; outline-offset: 2px; }
+.flow-graph > :not(.flow-arrow) + .flow-stage { margin-top: 20px; }
+.flow-stage strong { min-width: 0; }
+.flow-actions { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.flow-info {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    background: transparent;
+    color: #b6d5ff;
+    border: 0;
+    border-radius: 8px;
+}
+.flow-info svg { width: 19px; height: 19px; }
+.flow-info:hover, .flow-info:focus-visible { background: #355981; color: white; }
+.flow-number {
+    display: grid;
+    place-items: center;
+    background: #315886;
+    border: 1px solid #5b86b9;
+    color: #e6f4ff;
+    border-radius: 8px;
+    min-width: 30px;
+    min-height: 30px;
+    font-size: .82rem;
+    font-weight: 700;
+}
+.flow-start { color: #80edd0; font-size: .65rem; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
+.flow-test {
+    color: #99eddd;
+    background: #102f37;
+    border: 1px solid #287470;
+    border-radius: 10px;
+}
+.flow-test summary {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+    min-height: 44px;
+    font-weight: 550;
+    cursor: pointer;
+}
+.flow-test summary::-webkit-details-marker { display: none; }
+.flow-test summary::before { content: ''; flex: none; width: 9px; height: 9px; border: 2px solid #5adcc4; transform: rotate(45deg); border-radius: 2px; }
+.flow-test summary::after { content: ''; flex: none; margin-left: auto; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.flow-test[open] summary::after { transform: rotate(225deg); }
+.flow-test summary:hover { color: white; }
+.flow-test strong, .flow-test code { display: block; padding: 0 12px; font-size: .76rem; }
+.flow-test code { margin: 5px 0 12px; white-space: pre-wrap; color: #d8e6f9; }
+.flow-end, .flow-jump { align-self: center; justify-self: center; text-align: center; font-size: .78rem; font-weight: 600; }
+.flow-end { padding: 4px 13px; border: 1px solid #465e7d; border-radius: 20px; color: #cbd9ed; background: #1d2c43; }
+.flow-jump { padding: 6px 9px; background: #2b2548; border: 1px solid #8463c3; color: #decaff; border-radius: 8px; }
+.flow-jump:hover { background: #473775; }
+.flow-arrow, .flow-across, .flow-loop { position: relative; color: #aec8ed; font-size: .74rem; font-weight: 600; }
+.flow-arrow { display: flex; align-items: center; padding-left: calc(50% + 10px); min-height: 28px; }
+.flow-arrow::before { content: ''; position: absolute; inset: 0 auto 3px 50%; border-left: 2px solid var(--wire); }
+.flow-arrow::after { content: ''; position: absolute; bottom: 1px; left: calc(50% - 4px); border: 5px solid transparent; border-bottom: 0; border-top: 6px solid var(--wire); }
+.flow-graph .flow-branch { grid-column: 3; display: flex; align-items: center; align-self: start; min-height: 46px; }
+.flow-across { flex: 1 0 42px; text-align: center; padding-bottom: 21px; }
+.flow-across::before { content: ''; position: absolute; inset: 50% 4px auto 0; border-top: 2px solid var(--wire); }
+.flow-across::after, .flow-loop::before { content: ''; position: absolute; top: calc(50% - 4px); right: 1px; border: 5px solid transparent; border-right: 0; border-left: 6px solid var(--wire); }
+.flow-graph .flow-loop {
+    grid-column: 1;
+    border: 2px solid var(--return);
+    border-right: none;
+    border-radius: 14px 0 0 14px;
+    margin: 25px 0 22px 8px;
+    color: var(--return);
+}
+.flow-loop::before { top: -6px; border-left-color: var(--return); }
+.flow-loop span { position: absolute; bottom: 2px; left: 0; right: 0; text-align: center; }
+@media (max-width: 650px) {
+    .flow-graph { padding: 16px 8px; font-size: .79rem; }
+    .flow-graph.has-loops { --left: 38px; }
+    .flow-graph.has-branches { --right: 82px; }
+    .flow-graph .flow-loop { margin-left: 0; }
+    .flow-stage { font-size: .82rem; gap: 7px; padding: 7px; min-height: 50px; }
+    .flow-number { min-width: 23px; min-height: 25px; }
+    .flow-stage .provider-icon, .flow-start { display: none; }
+    .flow-test summary { gap: 8px; padding: 8px; }
+    .flow-test summary::before { width: 6px; height: 6px; }
+    .flow-end, .flow-jump { padding: 4px 7px; font-size: .7rem; }
+    .flow-branch .flow-jump { padding: 4px; }
+}
+@media (max-width: 410px) {
+    .flow-stage { display: grid; grid-template-columns: auto 1fr; row-gap: 3px; }
+    .flow-stage strong { grid-area: 2 / 1 / 3 / -1; }
+}

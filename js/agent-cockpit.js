@@ -9,13 +9,13 @@
     const ENDED_STATES = new Set(['DONE', 'KILLED']);
     const byId = id => document.getElementById(id);
     const rows = new Map();
-    const providersByAgent = new Map();
-    const requestSchemasByAgent = new Map();
+    let agentsByName = new Map();
     const sessionList = byId('sessions');
     const sessionTable = sessionList.parentElement;
     const sessionTableHeader = sessionTable.querySelector('.session-table-header');
     const startDialog = byId('startDialog');
     const agentSelect = byId('agent');
+    const agentInfo = byId('agentInfo');
     const infoDialog = byId('infoDialog');
     const abortDialog = byId('abortDialog');
     const contextBuilder = byId('contextBuilder');
@@ -56,29 +56,37 @@
         return text ? JSON.parse(text) : null;
     }
 
-    function setProviderIcon(icon, harnessProvider) {
-        const name = PROVIDER_NAMES.get(harnessProvider);
-        if (!name) return;
-        icon.dataset.provider = harnessProvider;
+    function setProviderIcon(icon, provider) {
+        const label = PROVIDER_NAMES.get(provider);
+        if (!label) {
+            delete icon.dataset.provider;
+            icon.removeAttribute('role');
+            icon.removeAttribute('aria-label');
+            icon.removeAttribute('title');
+            return;
+        }
+        icon.dataset.provider = provider;
+        icon.title = label;
         icon.setAttribute('role', 'img');
-        icon.setAttribute('aria-label', name);
+        icon.setAttribute('aria-label', label);
     }
 
-    let agentsRequest;
-    function loadAgents() {
-        agentsRequest ??= request('/agent-cockpit/agents').then(({agents}) => {
-            for (const {agent, harnessProvider, requestSchema} of agents) {
-                providersByAgent.set(agent, harnessProvider);
-                requestSchemasByAgent.set(agent, requestSchema);
-            }
-            for (const row of rows.values()) setProviderIcon(row.providerIcon, providersByAgent.get(row.session.agent));
-            return agents;
-        }).catch(error => {
-            agentsRequest = null;
-            throw error;
-        });
-        return agentsRequest;
+    function providerIcon(provider) {
+        if (!PROVIDER_NAMES.has(provider)) return null;
+        const icon = document.createElement('span');
+        icon.className = 'provider-icon';
+        setProviderIcon(icon, provider);
+        return icon;
     }
+
+    const loadAgents = AgentMetadata.cachedLoader(async () => {
+        const {agents} = await request('/agent-cockpit/agents');
+        agentsByName = new Map(agents.map(details => [details.agent, details]));
+        for (const row of rows.values()) {
+            setProviderIcon(row.providerIcon, agentsByName.get(row.session.agent)?.harnessProvider);
+        }
+        return agents;
+    });
 
     async function copyText(button, text) {
         button.dataset.label ??= button.textContent;
@@ -200,7 +208,7 @@
         const agent = node.querySelector('.agent');
         agent.textContent = agent.title = session.agent;
         row.providerIcon = node.querySelector('.provider-icon');
-        setProviderIcon(row.providerIcon, providersByAgent.get(session.agent));
+        setProviderIcon(row.providerIcon, agentsByName.get(session.agent)?.harnessProvider);
         const sessionId = node.querySelector('.session-id');
         sessionId.textContent = sessionId.title = session.sessionId;
         const time = node.querySelector('time');
@@ -368,12 +376,31 @@
         agentSelect.prepend(trigger);
     }
 
+    // Each stage gets its own modal so the parent keeps its expanded decisions and scroll position.
+    function showAgentDescription(agent) {
+        const details = agentsByName.get(agent) ?? {agent};
+        const dialog = byId('agentDescriptionTemplate').content.firstElementChild.cloneNode(true);
+        dialog.setAttribute('aria-label', agent);
+        dialog.querySelector('h2').textContent = agent;
+        dialog.querySelector('.agent-description').textContent = details.description?.trim() || 'No description available.';
+        AgentScenario.render(dialog.querySelector('.agent-scenario'), details, {
+            showAgent: showAgentDescription,
+            providerIconFor: name => providerIcon(agentsByName.get(name)?.harnessProvider)
+        });
+        dialog.addEventListener('close', () => dialog.remove(), {once: true});
+        document.body.append(dialog);
+        dialog.showModal();
+    }
+
+    agentInfo.addEventListener('click', () => showAgentDescription(agentSelect.value));
+
     let agentLoad = 0;
     byId('newSession').addEventListener('click', async () => {
         const version = ++agentLoad;
         collapseExpandedRow();
         startDialog.showModal();
         agentSelect.options.length = 0;
+        agentInfo.disabled = true;
         renderRequestFields();
         byId('submitStart').disabled = true;
         byId('startStatus').textContent = 'Loading available agents…';
@@ -382,17 +409,16 @@
             if (version !== agentLoad) return;
             for (const {agent, harnessProvider} of agents) {
                 const option = new Option(agent, agent);
-                if (PROVIDER_NAMES.has(harnessProvider)) {
+                const icon = providerIcon(harnessProvider);
+                if (icon) {
                     option.dataset.provider = harnessProvider;
-                    const icon = document.createElement('span');
-                    icon.className = 'provider-icon';
-                    setProviderIcon(icon, harnessProvider);
                     option.prepend(icon);
                 }
                 agentSelect.add(option);
             }
             renderRequestFields();
             byId('submitStart').disabled = agents.length === 0;
+            agentInfo.disabled = agents.length === 0;
             byId('startStatus').textContent = agents.length ? '' : 'No agents available.';
         } catch (error) {
             if (version === agentLoad) byId('startStatus').textContent = 'Could not load agents. ' + error.message;
@@ -407,8 +433,7 @@
         if (!encodedSchema) return [];
         let schema;
         try {
-            const bytes = Uint8Array.from(atob(encodedSchema), char => char.charCodeAt(0));
-            schema = JSON.parse(new TextDecoder().decode(bytes));
+            schema = AgentMetadata.decodeJson(encodedSchema);
         } catch {
             return [];
         }
@@ -517,7 +542,7 @@
     }
 
     function renderRequestFields() {
-        requestFields = readRequestFields(requestSchemasByAgent.get(agentSelect.value));
+        requestFields = readRequestFields(agentsByName.get(agentSelect.value)?.requestSchema);
         requestInputs = [];
         requestPrimaryActions = new Map();
         const nodes = [];

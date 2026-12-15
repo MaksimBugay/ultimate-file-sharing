@@ -9,11 +9,15 @@
     <link rel="icon" href="images/file-sharing32.png">
     <link rel="stylesheet" href="css/file-transfer-embedded-theme.css">
     <link rel="stylesheet" href="css/agent-cockpit.css">
+    <link rel="stylesheet" href="css/agent-scenario.css">
+    <script defer src="js/agent-metadata.js"></script>
+    <script defer src="js/agent-scenario.js"></script>
     <script defer src="js/agent-cockpit.js"></script>
 </head>
 <body>
 <svg class="svg-defs" aria-hidden="true" focusable="false">
     <defs>
+        <symbol id="agentInfoIcon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></symbol>
         <linearGradient id="switchPlate" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0" stop-color="#e0444b"/><stop offset=".55" stop-color="#b11f2b"/><stop offset="1" stop-color="#7c111b"/>
         </linearGradient>
@@ -149,7 +153,15 @@
     <form id="startForm">
         <header><h2 id="startTitle">Start agent session</h2><button type="button" class="close" aria-label="Close">×</button></header>
         <label for="agent">Agent</label>
-        <select id="agent" name="agent" required></select>
+        <div class="agent-picker">
+            <select id="agent" name="agent" required></select>
+            <button type="button" class="utility-button" id="agentInfo" disabled aria-haspopup="dialog"
+                    title="Agent description" aria-label="Agent description">
+                <svg class="transfer-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <use href="#agentInfoIcon"/>
+                </svg>
+            </button>
+        </div>
         <div class="fields">
             <label>Actor account<input id="account" readonly></label>
             <label>Logging level<select id="level"><option>INFO</option><option>DEBUG</option></select></label>
@@ -191,6 +203,15 @@
         <footer><button type="button" class="secondary close">Cancel</button><button id="submitStart" class="select-files-button" disabled>Start session</button></footer>
     </form>
 </dialog>
+<template id="agentDescriptionTemplate">
+    <dialog class="agent-description-dialog">
+        <header><h2></h2><form method="dialog"><button class="close" aria-label="Close">×</button></form></header>
+        <div class="agent-description-body">
+            <p class="agent-description"></p>
+            <section class="agent-scenario" aria-label="Scenario flow" hidden></section>
+        </div>
+    </dialog>
+</template>
 <dialog id="abortDialog" aria-labelledby="abortTitle" aria-describedby="abortWarning">
     <header><h2 id="abortTitle">Abort session?</h2><button type="button" class="close" aria-label="Close">×</button></header>
     <p id="abortSession"></p>

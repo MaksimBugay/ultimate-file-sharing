@@ -10,6 +10,9 @@ CSS, served by nginx from `/data/nginx-pusher/data` on the server. The backend i
 
 - Run the suite with `node --test tests/*.test.js` using Node's built-in runner.
   Single file: `node --test tests/remote-call-playback.test.js`.
+- Run the separate cockpit browser checks with `node --test tests/browser/agent-cockpit.cjs`.
+  They use installed Google Chrome and local API fixtures. If needed, install the test
+  dependency with `npm install --no-save --package-lock=false playwright-core`.
 - Minified bundles: built by hand with `terser` (`npm install` gives a local copy, so use
   `npx terser`). The exact file lists and flags for every bundle are in `create-min-js-command`
   — run from `js/`. **After editing any source file that is part of a bundle, rebuild that
@@ -26,7 +29,7 @@ CSS, served by nginx from `/data/nginx-pusher/data` on the server. The backend i
 | `file-sharing-embedded.html` | Current file-sharing app (upload → shareable link, password/CAPTCHA protection, expiry) | `file.sharing.min.js` bundle (source: `file-sharing-embedded.js` + commons, thumbnails, `binary-chunks-db.js`), `datetime-picker.js`, `url-input.js` |
 | `file-transfer-embedded.html` | Current device-to-device transfer app (virtual host / QR, paste, drag & drop) | `pushca.file-transfer.min.js` bundle (source: `transfer-site.js`, `transfer-commons.js`, `localization.js`, …), `file-transfer-embedded-theme.css` |
 | `file-transfer.html` | Older transfer page loading unminified sources | same sources as above |
-| `agent-cockpit.html` | Start and monitor Comagents sessions and expand their logs | `agent-cockpit.js`, theme CSS, `agent-cockpit.css`, `images/provider-*.svg` |
+| `agent-cockpit.html` | Explore agent descriptions and scenarios, start sessions and view logs | `agent-metadata.js`, `agent-scenario.js`, `agent-cockpit.js`, theme CSS, `agent-cockpit.css`, `agent-scenario.css`, `images/provider-*.svg` |
 | `chat-room.html` | Open an existing channel with `?channelId=&accountId=` or a session room with `?comagentsSessionId=&accountId=`. Only the setup dialog can create a regular room. | `pushca.min.js`, `pushca-channel.js`, `chat-room.js`, theme CSS + `chat-room.css` |
 | `remote-call.html` | Encrypted 1:1 video call | `pushca.min.js`, `remote-call-connection.js`, `remote-call-conversation.js`, `remote-call.js` |
 | `remote-call-channel.html` | Hidden iframe, one per media kind (`?kind=audio` or `?kind=video`) | `remote-call-channel.js` |
@@ -76,6 +79,11 @@ Other: `html/` header/footer/popup fragments, `privacy/`, `manual/` (user docs +
 - The cockpit reads sessions from `http://localhost:8088` and embeds the logs from
   `https://secure.fileshare.ovh/chat-room.html`. Use `deploy-agent-cockpit.sh` for coordinated
   releases of both pages, their scripts, styles and provider icons.
+- `agent-metadata.js` shares a one-minute cache of successful `/agent-cockpit/agents` responses
+  and decodes Base64 UTF-8 JSON for `requestSchema` and `scenario`. The `description` is plain text.
+- `agent-scenario.js` builds the graph for `COMAGENTS` agents. It normalizes text and typed
+  conditions, follows routes in priority order and drops alternatives after an unconditional
+  match. The cockpit supplies provider icons and opens a separate dialog for each nested agent.
 - The backend manages session membership. Logs use the parent session ID. The Q&A dialog
   uses the active stage ID and copies answers to the parent logs. A plain `channelId` link
   does not enable session controls.
