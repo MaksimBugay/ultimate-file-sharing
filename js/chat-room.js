@@ -4,15 +4,18 @@
 // session link that names its ?accountId=).
 // ?workspaceId= picks the Pushca workspace (secure-chat by default): a room only admits members of its own workspace.
 // ?comagentsSessionId= (instead of ?channelId=) opens a comagents agent session room in the comagents-realm workspace;
-// ?viewType=q_and_a|logs (logs by default) picks which of the session's rooms. A session room is titled by its view
-// and captioned by its session id, shows no empty-room hint, its tab is titled Comagents thread; a Q&A room copies
+// ?viewType=q_and_a|logs (logs by default) picks which of the session's rooms. In a logs room, ?qAndASessionId= names
+// the session whose Q&A room the expert answers in (?comagentsSessionId= by default): for a COMAGENTS session, the
+// stage session that asks; in a Q&A room, ?logsSessionId= names the session whose logs room it copies to
+// (?comagentsSessionId= by default): the COMAGENTS session whose logs room opened it. A session room is titled by its
+// view and captioned by its session id, shows no empty-room hint, its tab is titled Comagents thread; a Q&A room copies
 // every sent message to the session's logs room and focuses the composer; a message sent in a logs room starts with
 // /inject-into-agent-session_<sessionId> or /abort-running-tools-and-inject-into-agent-session_<sessionId>
 // (a space before the text). The prefix is hidden in the conversation. The page never adds members
 // to session rooms (the comagents backend does): a non-member is told so. A session room has no invite link, and its
 // setup dialog asks only for the account id: no room id, the avatar is the link's. A sender or member that announces
 // no avatar is shown as an AI agent there. When the agent asks an expert (a plain Pushca message
-// ASK_EXPERT_MCP::<sessionId>), a logs room opens the session's Q&A room in a popup. A live log message from the
+// ASK_EXPERT_MCP::<qAndASessionId>), a logs room opens that session's Q&A room in a popup. A live log message from the
 // popup's account closes it. A ?channelId= link is always a plain room.
 // Channel commands, history and member presence live in pushca-channel.js. The socket URL comes from the Pushca
 // REST open-connection endpoint (not the public WebSocket sign-in), and this page reconnects the same way.
@@ -144,6 +147,12 @@
         return {
             sessionId: validId(sessionId),
             sessionView: sessionId ? viewType : null,
+            // the session whose Q&A room a logs room's popup opens
+            qAndASessionId: sessionId && viewType === ViewType.LOGS
+                ? validId(text('qAndASessionId')) || validId(sessionId) : null,
+            // the session whose logs room a Q&A room copies every sent message to
+            logsSessionId: sessionId && viewType === ViewType.Q_AND_A
+                ? validId(text('logsSessionId')) || validId(sessionId) : null,
             waitingForExpert: Boolean(validId(sessionId)) && viewType === ViewType.LOGS
                 && params.has('waitingForExpert') && ['', 'true'].includes(text('waitingForExpert').toLowerCase()),
             workspaceId: sessionId ? COMAGENTS_WORKSPACE_ID : validId(text('workspaceId')) || DEFAULT_WORKSPACE_ID,
@@ -162,6 +171,12 @@
             const query = new URLSearchParams({
                 comagentsSessionId: params.sessionId, viewType: params.sessionView, accountId, avatar: params.avatar
             });
+            if (params.qAndASessionId && params.qAndASessionId !== params.sessionId) {
+                query.set('qAndASessionId', params.qAndASessionId);
+            }
+            if (params.logsSessionId && params.logsSessionId !== params.sessionId) {
+                query.set('logsSessionId', params.logsSessionId);
+            }
             if (params.waitingForExpert) query.set('waitingForExpert', 'true');
             return {chosen: {...params, accountId}, query};
         }
@@ -683,21 +698,24 @@
 
     // ---------- ask an expert ----------
 
-    // The agent of this logs room's session asks for an expert: a plain Pushca message ASK_EXPERT_MCP::<sessionId>.
+    // The session whose Q&A room this logs room answers in asks for an expert: a plain Pushca message
+    // ASK_EXPERT_MCP::<sessionId>.
     function asksExpert(text, sessionId) {
         return typeof text === 'string' && text.startsWith(ASK_EXPERT_PREFIX)
             && text.slice(ASK_EXPERT_PREFIX.length).trim() === sessionId;
     }
 
-    // The session's Q&A room, signed in with this page's account as a human manager.
+    // The Q&A room of the session that asks, signed in with this page's account as a human manager; it copies to this
+    // logs room.
     function expertChatUrl(params) {
         const url = new URL(window.location.pathname, window.location.origin);
         url.search = new URLSearchParams({
             viewType: ViewType.Q_AND_A,
             accountId: params.accountId,
             avatar: Avatar.HUMAN_MANAGER,
-            comagentsSessionId: params.sessionId
+            comagentsSessionId: params.qAndASessionId
         }).toString();
+        if (params.qAndASessionId !== params.sessionId) url.searchParams.set('logsSessionId', params.sessionId);
         return url.href;
     }
 
@@ -717,7 +735,7 @@
     function expertRequestHandler(params) {
         if (params.sessionView !== ViewType.LOGS) return null;
         return (ws, text) => {
-            if (asksExpert(text, params.sessionId)) openExpertChat(expertChatUrl(params));
+            if (asksExpert(text, params.qAndASessionId)) openExpertChat(expertChatUrl(params));
         };
     }
 
@@ -860,7 +878,7 @@
         sessionCaption = sessionView ? params.sessionId : null;
         unknownAvatar = sessionView ? Avatar.AI_AGENT : Avatar.HUMAN_MANAGER;
         if (sessionView === ViewType.Q_AND_A) {
-            logsCopy = PushcaChannel.open(sessionRoomId(ViewType.LOGS, params.sessionId), member);
+            logsCopy = PushcaChannel.open(sessionRoomId(ViewType.LOGS, params.logsSessionId), member);
         }
         if (sessionView) {
             baseTitle = SESSION_TAB_TITLE;

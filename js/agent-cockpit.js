@@ -201,8 +201,10 @@
             sessionTable.scrollTop = 0;
 
             const url = new URL('https://secure.fileshare.ovh/chat-room.html');
+            // the Q&A chat is the active session's: for a COMAGENTS session, the stage session that runs it
             url.search = new URLSearchParams({avatar: 'human-manager', accountId: ACTOR_ACCOUNT_ID,
-                comagentsSessionId: session.sessionId}).toString();
+                comagentsSessionId: session.sessionId,
+                qAndASessionId: row.session.activeSessionId ?? row.session.sessionId}).toString();
             if (row.session.waitingForExpert) url.searchParams.set('waitingForExpert', 'true');
             const frame = document.createElement('iframe');
             frame.title = 'Session logs for ' + session.agent;

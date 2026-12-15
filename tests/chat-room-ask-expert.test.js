@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 const source = fs.readFileSync(require.resolve('../js/chat-room.js'), 'utf8');
-const start = source.indexOf('    // The agent of this logs room');
+const start = source.indexOf('    // The session whose Q&A room this logs room');
 const end = source.indexOf('    // ---------- connection ----------');
 assert.ok(start >= 0 && end > start, 'Ask-expert functions not found in chat-room.js');
 const paramsStart = source.indexOf('    function validId(value)');
@@ -44,10 +44,10 @@ test('only ASK_EXPERT_MCP for this session asks for an expert', () => {
 
 test('the expert chat is the session Q&A room, signed in with the same account as a human manager', () => {
   const { expertChatUrl } = page(logsUrl).context;
-  assert.equal(expertChatUrl({ accountId: 'MBugai', sessionId }),
+  assert.equal(expertChatUrl({ accountId: 'MBugai', sessionId, qAndASessionId: sessionId }),
     'https://secure.fileshare.ovh/chat-room.html?viewType=q_and_a&accountId=MBugai&avatar=human-manager'
     + `&comagentsSessionId=${sessionId}`);
-  assert.equal(expertChatUrl({ accountId: 'Anna & Bob', sessionId: 's-1' }),
+  assert.equal(expertChatUrl({ accountId: 'Anna & Bob', sessionId: 's-1', qAndASessionId: 's-1' }),
     'https://secure.fileshare.ovh/chat-room.html?viewType=q_and_a&accountId=Anna+%26+Bob&avatar=human-manager'
     + '&comagentsSessionId=s-1');
 });
@@ -67,6 +67,23 @@ test('only a session logs room opens the popup, for its own session', () => {
   ]) {
     assert.equal(page(href).handler, null, href);
   }
+});
+
+test('a COMAGENTS session logs room answers in the Q&A room of the stage session that asks', () => {
+  const stageId = 'dd51ee52-166a-4963-9a9d-c3614f24b4e1';
+  const logs = page(`${logsUrl}&qAndASessionId=${stageId}&waitingForExpert=true`);
+  const params = logs.context.readParams();
+  assert.equal(params.channelId, `comagents_agent_session_logs_${sessionId}`, 'the logs room stays the session\'s');
+  assert.equal(logs.context.expertChatUrl(params),
+    'https://secure.fileshare.ovh/chat-room.html?viewType=q_and_a&accountId=MBugai&avatar=human-manager'
+    + `&comagentsSessionId=${stageId}&logsSessionId=${sessionId}`);
+  logs.handler(null, `ASK_EXPERT_MCP::${sessionId}`);
+  assert.equal(logs.popups.length, 0, 'the COMAGENTS session itself never asks');
+  logs.handler(null, `ASK_EXPERT_MCP::${stageId}`);
+  assert.equal(logs.popups.length, 1);
+  const popup = page(logs.popups[0]).context.readParams();
+  assert.equal(popup.channelId, `comagents_agent_session_q_and_a_${stageId}`);
+  assert.equal(popup.logsSessionId, sessionId, 'it copies to the logs room that opened it');
 });
 
 test('the Q&A room opened in the popup never opens another popup', () => {
