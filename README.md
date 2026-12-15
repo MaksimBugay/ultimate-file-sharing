@@ -1,6 +1,16 @@
 # ultimate-file-sharing
 share any file from you machine in two clicks 
 
+## Comagents session logs
+
+Open `agent-cockpit.html` with the Comagents backend running on `localhost:8088`.
+Expand a session to see its logs. In supported browsers, use the button beside Home
+to enter fullscreen. Press **Esc** or use the same button to return.
+
+When an agent asks for your input, reply in the **Q&A** dialog. If you dismiss it
+without answering, it reopens on the next 10-second check while the agent is waiting.
+You can keep typing in an open dialog during these checks.
+
 ## Chunked camera recorder
 
 Open `video-recorder.html` through HTTPS or localhost. Set the chunk duration with `?chunkSeconds=3` (seconds; defaults to 5, accepts 0.1–3600). Allow camera and microphone access, then start recording. The page records separate video-only and audio-only segments of about the selected duration. When recording stops, click **Replay video + audio** to play matching segments in order. One visible player shows the camera and replay video; a hidden audio element plays each matching audio segment. Use the replay controls below the player to pause, mute, or adjust the audio volume. Replay keeps the segments separate rather than joining them into one binary.

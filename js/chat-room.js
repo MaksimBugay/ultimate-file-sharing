@@ -16,7 +16,8 @@
 // setup dialog asks only for the account id: no room id, the avatar is the link's. A sender or member that announces
 // no avatar is shown as an AI agent there. When the agent asks an expert (a plain Pushca message
 // ASK_EXPERT_MCP::<qAndASessionId>), a logs room opens that session's Q&A room in a popup. A live log message from the
-// popup's account closes it. A ?channelId= link is always a plain room.
+// popup's account closes it. The cockpit refreshes the active stage and expert status every 10 seconds.
+// Logs without a current status use delivered messages. A ?channelId= link is always a plain room.
 // Channel commands, history and member presence live in pushca-channel.js. The socket URL comes from the Pushca
 // REST open-connection endpoint (not the public WebSocket sign-in), and this page reconnects the same way.
 (() => {
@@ -53,7 +54,9 @@
     const ASK_EXPERT_PREFIX = 'ASK_EXPERT_MCP::';
     const ICONS = Object.freeze({
         copy: 'M9 9h10v12H9zM5 15V3h10',
-        check: 'm5 12 5 5 9-10'
+        check: 'm5 12 5 5 9-10',
+        fullscreen: 'M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5',
+        exitFullscreen: 'M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5'
     });
 
     const ui = Object.freeze({
@@ -67,6 +70,7 @@
         membersList: document.getElementById('membersList'),
         closeMembersBtn: document.getElementById('closeMembersBtn'),
         copyInviteBtn: document.getElementById('copyInviteBtn'),
+        fullscreenBtn: document.getElementById('fullscreenBtn'),
         log: document.getElementById('chatLog'),
         empty: document.getElementById('chatEmpty'),
         messages: document.getElementById('chatMessages'),
@@ -124,6 +128,7 @@
     let toastTimer = null;
     let layoutFrame = 0;
     let scrollIntent = null; // {bottom: true} or {fromBottom: px}, applied after long messages are measured
+    let followingLatest = true;
     let unseen = 0;
     let unread = 0;
 
@@ -477,6 +482,7 @@
 
     function insertMessage(message) {
         if (message.messageId && ui.messages.querySelector(`[data-id="${CSS.escape(message.messageId)}"]`)) return;
+        if (sessionView === ViewType.LOGS) trackExpertQuestion(message);
         insertItem(buildMessage(message), message.sendTime);
     }
 
@@ -720,12 +726,12 @@
     }
 
     // An open popup is left as it is; the frame (and its Pushca connection) lives only while the popup is open.
-    function openExpertChat(url) {
+    function openExpertChat(params) {
         if (ui.expertDialog.open) return;
         const frame = element('iframe', 'chat-expert-frame');
         frame.title = 'Agent session Q&A';
         frame.allow = 'clipboard-write';
-        frame.src = url;
+        frame.src = expertChatUrl(params);
         ui.expertDialog.append(frame);
         ui.expertDialog.showModal();
     }
@@ -735,8 +741,50 @@
     function expertRequestHandler(params) {
         if (params.sessionView !== ViewType.LOGS) return null;
         return (ws, text) => {
-            if (asksExpert(text, params.qAndASessionId)) openExpertChat(expertChatUrl(params));
+            if (asksExpert(text, params.qAndASessionId)) openExpertChat(params);
         };
+    }
+
+    const EXPERT_CHECK_MS = 10000;
+    let latestLogTime = -Infinity;
+    let pendingLogQuestion = false;
+
+    // History pages may arrive after a live answer. Progress events don't change the question's state.
+    function trackExpertQuestion({sender, body, sendTime}) {
+        if (sendTime < latestLogTime) return;
+        const agent = !session.isMine(sender) && PushcaChannel.avatarOf(sender, Avatar.AI_AGENT) === Avatar.AI_AGENT;
+        const text = typeof body === 'string' ? body.trim() : '';
+        if (agent && text === 'event: tool_progress') return;
+        latestLogTime = sendTime;
+        pendingLogQuestion = agent && /^Question:\s*\S/.test(text);
+    }
+
+    function isExpertStatus(data, sessionId) {
+        return data?.type === 'comagents-expert-status' && data.sessionId === sessionId
+            && typeof data.waitingForExpert === 'boolean'
+            && typeof data.qAndASessionId === 'string' && Boolean(validId(data.qAndASessionId));
+    }
+
+    function watchExpertQuestions(params) {
+        if (params.sessionView !== ViewType.LOGS) return;
+        if (params.waitingForExpert) openExpertChat(params);
+
+        // Allow one missed cockpit refresh before falling back to the log.
+        let lastStatus = -Infinity;
+        window.setInterval(() => {
+            if (!pendingLogQuestion || Date.now() - lastStatus < 2 * EXPERT_CHECK_MS) return;
+            if (joined && PushcaClient.isOpen()) openExpertChat(params);
+        }, EXPERT_CHECK_MS);
+
+        if (window.parent === window) return;
+        const parentOrigin = document.referrer ? new URL(document.referrer).origin : window.location.origin;
+        window.addEventListener('message', ({source, origin, data}) => {
+            if (source !== window.parent || origin !== parentOrigin || !isExpertStatus(data, params.sessionId)) return;
+            lastStatus = Date.now();
+            params.qAndASessionId = data.qAndASessionId;
+            if (data.waitingForExpert) openExpertChat(params);
+            else pendingLogQuestion = false;
+        });
     }
 
     // ---------- connection ----------
@@ -867,6 +915,32 @@
         showToast('You are not a member of this room', true);
     }
 
+    function enableFullscreenLogs() {
+        const button = ui.fullscreenBtn;
+        // Shrinking back to the cockpit would otherwise leave the newest messages below the fold.
+        window.addEventListener('resize', () => {
+            if (followingLatest) scrollToLatest();
+        });
+
+        function updateButton() {
+            const active = Boolean(document.fullscreenElement);
+            button.title = active ? 'Exit fullscreen (Esc)' : 'View logs in fullscreen';
+            button.setAttribute('aria-label', button.title);
+            button.replaceChildren(svgIcon(active ? ICONS.exitFullscreen : ICONS.fullscreen));
+        }
+        updateButton();
+        button.hidden = false;
+        document.addEventListener('fullscreenchange', updateButton);
+        button.addEventListener('click', async () => {
+            try {
+                if (document.fullscreenElement) await document.exitFullscreen();
+                else await document.documentElement.requestFullscreen();
+            } catch {
+                showToast('Could not switch fullscreen mode', true);
+            }
+        });
+    }
+
     function start(params, createMissingRoom = false) {
         allowCreate = createMissingRoom;
         const member = PushcaChannel.createMember(params.workspaceId, params.accountId, APPLICATION_ID, params.avatar);
@@ -897,6 +971,7 @@
         ui.abortRunningToolsOption.hidden = !canInject;
         ui.abortRunningTools.checked = false;
         ui.copyInviteBtn.hidden = sessionView !== null;
+        if (sessionView === ViewType.LOGS && document.fullscreenEnabled) enableFullscreenLogs();
         if (sessionView === ViewType.Q_AND_A) ui.input.focus();
         renderMembers(session.memberList());
 
@@ -908,7 +983,7 @@
         };
         PushcaClient.onCloseHandler = scheduleReconnect;
         PushcaClient.onMessageHandler = expertRequestHandler(params);
-        if (params.waitingForExpert) openExpertChat(expertChatUrl(params));
+        watchExpertQuestions(params);
         PushcaClient.ClientObj = member;
         setStatus('connecting');
         void connect();
@@ -948,7 +1023,8 @@
     });
 
     ui.log.addEventListener('scroll', () => {
-        if (!ui.jumpBtn.hidden && isNearBottom()) {
+        followingLatest = isNearBottom();
+        if (!ui.jumpBtn.hidden && followingLatest) {
             unseen = 0;
             ui.jumpBtn.hidden = true;
         }

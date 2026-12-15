@@ -221,6 +221,9 @@ dialog input, dialog select, dialog textarea { display: block; width: 100%; padd
 #agent:has(option[data-provider="CODEX"]:checked), .provider-icon[data-provider="CODEX"] {
     --provider-icon: url("../images/provider-openai.svg");
 }
+#agent:has(option[data-provider="COMAGENTS"]:checked), .provider-icon[data-provider="COMAGENTS"] {
+    --provider-icon: url("../images/provider-comagents.svg");
+}
 #agent:has(option[data-provider]:checked) {
     padding-inline-start: 36px;
     background: var(--provider-icon) 10px center / 18px 18px no-repeat #101c2d;

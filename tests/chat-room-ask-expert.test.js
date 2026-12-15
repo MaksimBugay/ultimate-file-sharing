@@ -24,7 +24,13 @@ function page(href) {
   });
   vm.runInContext(constants + source.slice(paramsStart, paramsEnd) + source.slice(start, end), context);
   const popups = [];
-  context.openExpertChat = url => popups.push(url);
+  context.element = () => ({});
+  context.ui = { expertDialog: {
+    open: false,
+    append(frame) { popups.push(frame.src); },
+    showModal() { this.open = true; },
+    close() { this.open = false; }
+  } };
   return { context, popups, handler: context.expertRequestHandler(context.readParams()) };
 }
 
@@ -141,4 +147,107 @@ test('a live message closes the open Q&A popup only in logs and only for the pop
     assert.equal(closed, Number(shouldClose), url);
     assert.deepEqual(rendered, [message]);
   }
+});
+
+function watch(url = logsUrl) {
+  const { context, popups } = page(url);
+  const timers = [];
+  const parent = {};
+  let now = 0;
+  let sequence = 0;
+  let listener;
+  Object.assign(context.window, {
+    parent,
+    setInterval(callback, ms) { timers.push({ callback, ms }); },
+    addEventListener(type, callback) { if (type === 'message') listener = callback; }
+  });
+  const origin = 'https://cockpit.test';
+  Object.assign(context, {
+    Date: { now: () => now }, document: { referrer: origin + '/' },
+    session: { isMine: sender => sender.own },
+    PushcaChannel: { avatarOf: sender => sender.avatar },
+    joined: true, PushcaClient: { isOpen: () => true }
+  });
+  context.watchExpertQuestions(context.readParams());
+  return {
+    popups, timers,
+    close() { context.ui.expertDialog.close(); },
+    tick() { now += timers[0].ms; timers[0].callback(); },
+    log(body, avatar = 'ai-agent', own = false, sendTime = ++sequence) {
+      context.trackExpertQuestion({ sender: { avatar, own }, body, sendTime });
+    },
+    status(waitingForExpert, overrides = {}) {
+      listener({ source: parent, origin, data: { type: 'comagents-expert-status', sessionId,
+        qAndASessionId: 'active-stage', waitingForExpert }, ...overrides });
+    }
+  };
+}
+
+test('logs reopen a dismissed Q&A every ten seconds through repeated tool progress until an answer', () => {
+  const room = watch();
+  assert.deepEqual(room.timers.map(timer => timer.ms), [10000]);
+  room.log('tool: mcp__comagents-tool__ask_expert');
+  room.tick();
+  assert.equal(room.popups.length, 0);
+  room.log('Question: Any text here\nincluding multiple lines');
+  for (let i = 0; i < 50; i++) room.log('event: tool_progress');
+  room.tick();
+  assert.equal(room.popups.length, 1);
+  room.tick();
+  assert.equal(room.popups.length, 1, 'keeps the existing draft');
+  room.close();
+  room.tick();
+  assert.equal(room.popups.length, 2);
+  room.close();
+  room.log('Here is the answer', 'human-manager');
+  room.log('Question: loaded from older history', 'ai-agent', false, 1);
+  room.log('event: tool_progress');
+  room.tick();
+  assert.equal(room.popups.length, 2);
+  room.log('Question: Another one?');
+  room.tick();
+  assert.equal(room.popups.length, 3);
+  room.close();
+  room.log('text: resumed');
+  room.tick();
+  assert.equal(room.popups.length, 3);
+});
+
+test('expert reminders ignore human questions, own messages, plain chat and Q&A rooms', () => {
+  const room = watch();
+  room.log('Question: human message', 'human-manager');
+  room.tick();
+  room.log('Question: own message', 'ai-agent', true);
+  room.tick();
+  assert.equal(room.popups.length, 0);
+  assert.equal(watch(logsUrl + '&viewType=q_and_a').timers.length, 0);
+  assert.equal(watch('https://secure.fileshare.ovh/chat-room.html?channelId=test&accountId=a').timers.length, 0);
+});
+
+test('only the embedding cockpit can refresh the matching session and route reminders to the active stage', () => {
+  const room = watch();
+  room.status(true, { origin: 'https://elsewhere.test' });
+  room.status(true, { source: {} });
+  room.status(true, { data: { type: 'comagents-expert-status', sessionId: 'other',
+    qAndASessionId: 'active-stage', waitingForExpert: true } });
+  assert.equal(room.popups.length, 0);
+  room.status(true);
+  const query = new URL(room.popups[0]).searchParams;
+  assert.equal(query.get('comagentsSessionId'), 'active-stage');
+  assert.equal(query.get('logsSessionId'), sessionId);
+  room.status(true);
+  assert.equal(room.popups.length, 1);
+  room.close();
+  room.status(true);
+  assert.equal(room.popups.length, 2);
+  room.close();
+  room.log('Question: already answered in Q&A');
+  room.status(false);
+  room.tick();
+  room.tick();
+  room.tick();
+  assert.equal(room.popups.length, 2, 'a dropped cockpit connection cannot revive an answered question');
+  room.log('Question: new question during outage');
+  room.tick();
+  assert.equal(room.popups.length, 3);
 });

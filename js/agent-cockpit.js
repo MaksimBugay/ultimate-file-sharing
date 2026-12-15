@@ -3,7 +3,8 @@
     const BACKEND_BASE_URL = 'http://localhost:8088';
     const ACTOR_ACCOUNT_ID = 'MBugai';
     const REFRESH_MS = 10000;
-    const PROVIDER_NAMES = new Map([['CLAUDE_CODE', 'Anthropic'], ['CODEX', 'OpenAI']]);
+    const CHAT_ORIGIN = 'https://secure.fileshare.ovh';
+    const PROVIDER_NAMES = new Map([['CLAUDE_CODE', 'Anthropic'], ['CODEX', 'OpenAI'], ['COMAGENTS', 'Comagents']]);
     // a session in one of these can't be aborted any more
     const ENDED_STATES = new Set(['DONE', 'KILLED']);
     const byId = id => document.getElementById(id);
@@ -167,6 +168,28 @@
         expandedRow = null;
     }
 
+    // A scenario keeps its own logs while the active stage owns the Q&A room.
+    function expertStatus(session) {
+        return {
+            sessionId: session.sessionId,
+            qAndASessionId: session.activeSessionId ?? session.sessionId,
+            waitingForExpert: !ENDED_STATES.has(session.state) && session.waitingForExpert === true
+        };
+    }
+
+    function createLogsFrame(session) {
+        const {sessionId, qAndASessionId, waitingForExpert} = expertStatus(session);
+        const url = new URL('/chat-room.html', CHAT_ORIGIN);
+        url.search = new URLSearchParams({avatar: 'human-manager', accountId: ACTOR_ACCOUNT_ID,
+            comagentsSessionId: sessionId, qAndASessionId}).toString();
+        if (waitingForExpert) url.searchParams.set('waitingForExpert', 'true');
+        const frame = document.createElement('iframe');
+        frame.title = 'Session logs for ' + session.agent;
+        frame.allow = 'clipboard-write; fullscreen';
+        frame.src = url.href;
+        return frame;
+    }
+
     function createRow(session) {
         const node = byId('rowTemplate').content.firstElementChild.cloneNode(true);
         const toggle = node.querySelector('.toggle');
@@ -200,17 +223,7 @@
             fitLogsToViewport();
             sessionTable.scrollTop = 0;
 
-            const url = new URL('https://secure.fileshare.ovh/chat-room.html');
-            // the Q&A chat is the active session's: for a COMAGENTS session, the stage session that runs it
-            url.search = new URLSearchParams({avatar: 'human-manager', accountId: ACTOR_ACCOUNT_ID,
-                comagentsSessionId: session.sessionId,
-                qAndASessionId: row.session.activeSessionId ?? row.session.sessionId}).toString();
-            if (row.session.waitingForExpert) url.searchParams.set('waitingForExpert', 'true');
-            const frame = document.createElement('iframe');
-            frame.title = 'Session logs for ' + session.agent;
-            frame.allow = 'clipboard-write';
-            frame.src = url.href;
-            room.append(frame);
+            room.append(createLogsFrame(row.session));
             toggle.setAttribute('aria-expanded', 'true');
         });
         row.state = node.querySelector('.state');
@@ -272,11 +285,16 @@
         row.session = session;
         const state = session.state || 'UNKNOWN';
         row.state.dataset.state = state;
-        row.state.classList.toggle('expert', session.waitingForExpert === true);
+        const status = expertStatus(session);
+        row.state.classList.toggle('expert', status.waitingForExpert);
         const stateLabel = state.replaceAll('_', ' ');
         row.stateLabel.textContent = row.stateLabel.title = stateLabel;
         row.response.disabled = session.responseAvailable !== true;
         updateKillSwitch(row);
+        if (row === expandedRow && state !== 'UNKNOWN') {
+            const frame = row.room.querySelector('iframe');
+            frame.contentWindow.postMessage({type: 'comagents-expert-status', ...status}, CHAT_ORIGIN);
+        }
     }
 
     function renderCount() {

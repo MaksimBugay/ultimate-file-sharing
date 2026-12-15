@@ -8,7 +8,7 @@ CSS, served by nginx from `/data/nginx-pusher/data` on the server. The backend i
 
 ## Commands
 
-- Tests: `node --test tests/` (Node's built-in runner, no deps; ~105 tests, all fast).
+- Run the suite with `node --test tests/*.test.js` using Node's built-in runner.
   Single file: `node --test tests/remote-call-playback.test.js`.
 - Minified bundles: built by hand with `terser` (`npm install` gives a local copy, so use
   `npx terser`). The exact file lists and flags for every bundle are in `create-min-js-command`
@@ -26,7 +26,8 @@ CSS, served by nginx from `/data/nginx-pusher/data` on the server. The backend i
 | `file-sharing-embedded.html` | Current file-sharing app (upload → shareable link, password/CAPTCHA protection, expiry) | `file.sharing.min.js` bundle (source: `file-sharing-embedded.js` + commons, thumbnails, `binary-chunks-db.js`), `datetime-picker.js`, `url-input.js` |
 | `file-transfer-embedded.html` | Current device-to-device transfer app (virtual host / QR, paste, drag & drop) | `pushca.file-transfer.min.js` bundle (source: `transfer-site.js`, `transfer-commons.js`, `localization.js`, …), `file-transfer-embedded-theme.css` |
 | `file-transfer.html` | Older transfer page loading unminified sources | same sources as above |
-| `chat-room.html` | Channel chat (`?channelId=&accountId=&avatar=human-manager\|ai-agent`); joins or creates the channel | `pushca.min.js`, `pushca-channel.js`, `chat-room.js`, theme CSS + `chat-room.css` |
+| `agent-cockpit.html` | Start and monitor Comagents sessions and expand their logs | `agent-cockpit.js`, theme CSS, `agent-cockpit.css`, `images/provider-*.svg` |
+| `chat-room.html` | Open an existing channel with `?channelId=&accountId=` or a session room with `?comagentsSessionId=&accountId=`. Only the setup dialog can create a regular room. | `pushca.min.js`, `pushca-channel.js`, `chat-room.js`, theme CSS + `chat-room.css` |
 | `remote-call.html` | Encrypted 1:1 video call | `pushca.min.js`, `remote-call-connection.js`, `remote-call-conversation.js`, `remote-call.js` |
 | `remote-call-channel.html` | Hidden iframe, one per media kind (`?kind=audio` or `?kind=video`) | `remote-call-channel.js` |
 | `public-binary*.html`, `public-content.html` | Viewer/downloader for a publicly shared file (optionally CAPTCHA-gated) | `shared-binary.js`, `public-binary.js`, `validate-human-token.js`, `similarity-captcha-integration.js` |
@@ -69,6 +70,18 @@ Other: `html/` header/footer/popup fragments, `privacy/`, `manual/` (user docs +
 - Generated bundles (rebuild, don't hand-edit): `pushca.min.js`, `pushca.file-transfer.min.js`,
   `file.sharing.min.js`, `puzzle.captcha.min.js`, `similarity.captcha.min.js`,
   `similarity.challenge.min.js`, `backend.binary(.silent).ping.min.js`.
+
+## Agent cockpit and session rooms
+
+- The cockpit reads sessions from `http://localhost:8088` and embeds the logs from
+  `https://secure.fileshare.ovh/chat-room.html`. Use `deploy-agent-cockpit.sh` for coordinated
+  releases of both pages, their scripts, styles and provider icons.
+- The backend manages session membership. Logs use the parent session ID. The Q&A dialog
+  uses the active stage ID and copies answers to the parent logs. A plain `channelId` link
+  does not enable session controls.
+- Every 10 seconds the cockpit sends the expanded logs the active stage and
+  `waitingForExpert` status. Standalone logs check delivered messages on the same cadence.
+  Embedded logs fall back to that check after two refresh intervals without a valid status.
 
 ## Remote call architecture
 
