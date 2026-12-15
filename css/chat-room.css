@@ -230,6 +230,7 @@ body.chat-page {
 .chat-context thead th { background: #122036; }
 .chat-context thead th:first-child { width: 32%; }
 .chat-context tbody th { font-weight: 500; }
+.chat-context-label { margin-bottom: 6px; }
 .chat-context-copy {
     display: flex;
     align-items: flex-start;

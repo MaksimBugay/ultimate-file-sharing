@@ -359,6 +359,14 @@
         }
     }
 
+    // A response under a label line, as the orchestrator posts a scenario's: the label and the items, or null.
+    function readLabeledAgentContext(text) {
+        const newline = text.indexOf('\n');
+        if (newline <= 0) return null;
+        const items = readAgentContext(text.slice(newline + 1));
+        return items ? {label: text.slice(0, newline).trim(), items} : null;
+    }
+
     function renderAgentContext(items) {
         const table = element('table', 'chat-context');
         const header = table.createTHead().insertRow();
@@ -386,9 +394,20 @@
         return table;
     }
 
+    // the label first, the table on a line of its own under it
+    function renderLabeledAgentContext({label, items}) {
+        const fragment = document.createDocumentFragment();
+        const heading = element('div', 'chat-context-label');
+        appendInline(heading, label);
+        fragment.append(heading, renderAgentContext(items));
+        return fragment;
+    }
+
     function renderBody(text) {
         const items = readAgentContext(text);
         if (items) return renderAgentContext(items);
+        const labeled = readLabeledAgentContext(text);
+        if (labeled) return renderLabeledAgentContext(labeled);
 
         const fragment = document.createDocumentFragment();
         let last = 0;
