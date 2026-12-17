@@ -10,6 +10,26 @@ const route = (stageNumber, predicate = 'ALWAYS_TRUE') => ({stageNumber, predica
 const present = 'EXISTS_AND_NOT_BLANK(agentResponseContext.pull_request_url.value)';
 const changes = "EQUALS(agentResponseContext.verdict.value, 'CHANGES_REQUESTED')";
 
+test('parallel exchange agents start independently even when every route exits', () => {
+    const stages = ['BINANCE', 'COINBASE', 'KRAKEN'].map((exchange, number) => ({
+        ...stage(number, route(-1)), agent: 'BITCOIN_EXCHANGE_RATE_' + exchange
+    }));
+    const scenario = readScenario(encode({executionStrategy: 'PARALLEL', limitOfSubAgentSessions: 3, stages}));
+    assert.equal(scenario.executionStrategy, 'PARALLEL');
+    assert.equal(scenario.limit, 3);
+    assert.deepEqual(scenario.stages.map(s => s.agent), stages.map(s => s.agent));
+    assert.throws(() => readScenario(encode({executionStrategy: 'SEQUENTIAL', stages})), /Unreachable/);
+});
+
+test('parallel stages retain definition order and request conditions while checking route targets', () => {
+    const parallel = stages => readScenario(encode({executionStrategy: 'PARALLEL', stages}));
+    const city = 'EXISTS_AND_NOT_BLANK(agentRequestContext.city.value)';
+    const {stages} = parallel([stage(7, route(0, city), route(-1), route(0, city)), stage(0, route(-1))]);
+    assert.deepEqual(stages.map(s => s.stageNumber), [7, 0]);
+    assert.deepEqual(stages[0].routes.map(r => r.label), ['Input · City present', '']);
+    assert.throws(() => parallel([stage(0, route(7))]), /Missing target/);
+});
+
 test('factory starts at zero, keeps implicit exits and returns to review without duplicating stages', () => {
     const {stages, limit} = readScenario(encode({limitOfSubAgentSessions: 11, stages: [
         stage(2, route(1, present)), stage(0, route(1, present)), stage(1, route(2, changes))

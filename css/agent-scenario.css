@@ -26,6 +26,18 @@
 .flow-graph.has-loops { --left: 82px; }
 .flow-graph.has-branches { --right: 145px; }
 .flow-graph > * { grid-column: 2; min-width: 0; }
+.flow-parallel { grid-template-columns: 0 minmax(0, 1fr) 0; }
+.flow-parallel > .flow-start { display: block; text-align: center; margin-bottom: 12px; }
+.flow-parallel-stages {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+    gap: 12px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--wire);
+}
+.flow-parallel-stage { display: grid; align-content: start; gap: 6px; }
+.flow-parallel-stage .flow-stage { display: grid; grid-template-columns: auto 1fr; gap: 6px; }
+.flow-parallel-stage .flow-stage strong { grid-area: 2 / 1 / 3 / -1; }
 .flow-stage {
     display: flex;
     align-items: center;

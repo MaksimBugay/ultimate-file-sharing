@@ -48,11 +48,15 @@ const AgentScenario = (() => {
     }
 
     function readScenario(encoded) {
-        const {stages, limitOfSubAgentSessions} = decodeJson(encoded);
+        const {stages, limitOfSubAgentSessions, executionStrategy} = decodeJson(encoded);
         const limit = limitOfSubAgentSessions ?? DEFAULT_LIMIT;
         const byNumber = validateScenario(stages, limit);
         const effective = new Map(stages.map(stage =>
             [stage.stageNumber, {...stage, routes: effectiveRoutes(stage.routes)}]));
+        // Parallel routes select stages from the initial request. Their targets don't drive execution.
+        if (executionStrategy === 'PARALLEL') {
+            return {stages: [...effective.values()], limit, executionStrategy};
+        }
         const ordered = orderedStages(effective);
         // A stage hidden by an earlier unconditional route is valid. An entirely disconnected one isn't.
         if (ordered.length !== stages.length && orderedStages(byNumber).length !== stages.length) {
@@ -219,7 +223,7 @@ const AgentScenario = (() => {
         return button;
     }
 
-    function stageCard(stage, {providerIconFor, showAgent}) {
+    function stageCard(stage, {providerIconFor, showAgent}, isStart) {
         const node = element('div', 'flow-stage');
         node.tabIndex = -1;
         node.dataset.stage = stage.stageNumber;
@@ -228,7 +232,7 @@ const AgentScenario = (() => {
         const title = element('strong', '', displayName(stage.agent));
         title.title = stage.agent;
         node.append(number, title);
-        if (stage.stageNumber === 0) node.append(element('span', 'flow-start', 'Start'));
+        if (isStart) node.append(element('span', 'flow-start', 'Start'));
         const actions = element('span', 'flow-actions');
         const icon = providerIconFor(stage.agent);
         if (icon) actions.append(icon);
@@ -250,9 +254,9 @@ const AgentScenario = (() => {
         return node;
     }
 
-    function decision(route) {
+    function decision(route, label = route.label + '?') {
         const node = element('details', 'flow-test');
-        const summary = element('summary', '', route.label + '?');
+        const summary = element('summary', '', label);
         summary.title = 'Show condition and context mapping';
         node.append(summary);
         for (const [label, value] of [['Condition', route.predicate], ['Context mapping', route.contextMapper]]) {
@@ -263,19 +267,41 @@ const AgentScenario = (() => {
         return node;
     }
 
-    function draw({stages, limit}, ui) {
+    function parallelGraph(stages, ui) {
+        const graph = element('div', 'flow-graph flow-parallel');
+        const group = element('div', 'flow-parallel-stages');
+        for (const stage of stages) {
+            const branch = element('div', 'flow-parallel-stage');
+            branch.append(stageCard(stage, ui, false));
+            if (!stage.routes[0].unconditional) {
+                for (const [index, route] of stage.routes.entries()) {
+                    branch.append(decision(route, route.unconditional ? 'Otherwise' :
+                        (index ? 'Or if ' : 'Run if ') + route.label));
+                }
+            }
+            group.append(branch);
+        }
+        const allRun = stages.every(stage => stage.routes.some(route => route.unconditional));
+        graph.append(element('div', 'flow-start', allRun ? 'All stages start together' : 'Matching stages start together'),
+            group, element('div', 'flow-arrow'), element('span', 'flow-end', 'Combine responses'));
+        return graph;
+    }
+
+    function draw({stages, limit, executionStrategy}, ui) {
+        const parallel = executionStrategy === 'PARALLEL';
+        const heading = element('div', 'flow-heading');
+        heading.append(element('h3', '', parallel ? 'Parallel scenario' : 'Scenario flow'), element('span', '',
+            stages.length + (stages.length === 1 ? ' stage' : ' stages') + ' · Session limit ' + limit));
+        if (parallel) return [heading, parallelGraph(stages, ui)];
         const {rows, loops} = layout(stages);
         const byNumber = new Map(stages.map(stage => [stage.stageNumber, stage]));
-        const heading = element('div', 'flow-heading');
-        heading.append(element('h3', '', 'Scenario flow'), element('span', '',
-            stages.length + (stages.length === 1 ? ' stage' : ' stages') + ' · Session limit ' + limit));
         const graph = element('div', 'flow-graph');
         graph.classList.toggle('has-loops', loops.length > 0);
         graph.classList.toggle('has-branches', rows.some(row => row.side));
         for (const row of rows) {
             let node;
             switch (row.kind) {
-                case 'stage': node = stageCard(row.stage, ui); break;
+                case 'stage': node = stageCard(row.stage, ui, row.stage.stageNumber === 0); break;
                 case 'arrow': node = element('div', 'flow-arrow', row.label); break;
                 case 'test': node = decision(row.route); break;
                 case 'end': node = destination(EXIT, byNumber, graph); break;
