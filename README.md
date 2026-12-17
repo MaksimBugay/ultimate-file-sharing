@@ -8,15 +8,29 @@ Open `agent-cockpit.html` with the Comagents backend running on `localhost:8088`
 ### Explore an agent
 
 Choose **Start agent session**, select an agent, then click the info button beside
-the selector to read its description. For Comagents scenarios, **Scenario flow**
-shows the stages, decisions and session limit. Start at stage 0 and follow the
-arrows. The first matching route wins. If no route matches, the run ends.
+the selector to read its description. For sequential Comagents scenarios, start
+at stage 0 and follow the arrows. The first matching route wins. If no route
+matches, the run ends. Parallel scenarios start all stages that match the
+initial request together and combine their responses.
 
 Expand a green decision to see its condition and context mapping. Purple arrows
 show returns. Select a numbered link to jump to a stage when a connecting line
 would cross another route. Each stage has its own info button, including stages
 that run another scenario. Close the dialog or press **Esc** to return to the
 previous graph with its scroll position and expanded decisions intact.
+
+### Track execution
+
+On a Comagents session, click the animated flow icon beside the abort switch.
+The fullscreen tracker reads the parent session's log history and live updates
+even when the chat is collapsed. Each agent session gets a timeline entry with
+its latest activity. Select an entry to locate its stage. Scrolling pauses
+automatic following. Click **Follow** to resume or press **Esc** to close.
+
+The tracker matches agent accounts to stages and uses sender device IDs to
+distinguish repeat visits. Times reflect observed messages. A stage can be
+running before its first log appears. Yes/No markers are inferred when only
+one route leads to the next observed stage.
 
 ### Session logs
 

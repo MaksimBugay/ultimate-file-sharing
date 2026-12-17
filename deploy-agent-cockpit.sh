@@ -9,7 +9,7 @@ assets=(
     css/file-transfer-embedded-theme.css css/chat-room.css css/agent-cockpit.css css/agent-scenario.css
     images/provider-claude.svg images/provider-openai.svg images/provider-comagents.svg
     js/pushca.min.js js/pushca-channel.js js/chat-room.js
-    js/agent-metadata.js js/agent-scenario.js js/agent-cockpit.js
+    js/agent-metadata.js js/agent-scenario.js js/agent-flow.js css/agent-flow.css js/agent-cockpit.js
 )
 pages=(chat-room.html agent-cockpit.html)
 

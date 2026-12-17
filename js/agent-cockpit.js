@@ -81,10 +81,13 @@
 
     const loadAgents = AgentMetadata.cachedLoader(async () => {
         const {agents} = await request('/agent-cockpit/agents');
-        agentsByName = new Map(agents.map(details => [details.agent, details]));
-        for (const row of rows.values()) {
-            setProviderIcon(row.providerIcon, agentsByName.get(row.session.agent)?.harnessProvider);
+        // An empty refresh must neither replace the last catalog nor renew its cache lifetime.
+        if (!Array.isArray(agents) || !agents.length || agents.some(item => !item?.agent?.trim())) {
+            throw new Error('No agents available.');
         }
+        agentsByName = new Map(agents.map(details => [details.agent, details]));
+        for (const row of rows.values()) updateProvider(row);
+        if (startDialog.open && !agentSelect.options.length) populateAgents();
         return agents;
     });
 
@@ -198,6 +201,12 @@
         return frame;
     }
 
+    function updateProvider(row) {
+        const provider = agentsByName.get(row.session.agent)?.harnessProvider;
+        setProviderIcon(row.providerIcon, provider);
+        row.track.hidden = provider !== 'COMAGENTS';
+    }
+
     function createRow(session) {
         const node = byId('rowTemplate').content.firstElementChild.cloneNode(true);
         const toggle = node.querySelector('.toggle');
@@ -208,7 +217,18 @@
         const agent = node.querySelector('.agent');
         agent.textContent = agent.title = session.agent;
         row.providerIcon = node.querySelector('.provider-icon');
-        setProviderIcon(row.providerIcon, agentsByName.get(session.agent)?.harnessProvider);
+        row.track = node.querySelector('.track-flow');
+        row.track.setAttribute('aria-label', 'Track execution of ' + session.agent + ' session ' + session.sessionId);
+        row.track.addEventListener('click', () => {
+            const details = agentsByName.get(row.session.agent);
+            if (details?.harnessProvider !== 'COMAGENTS') return;
+            row.tracker = AgentFlow.open(byId('flowDialog'), row.session, details, scenarioUI, ACTOR_ACCOUNT_ID);
+            byId('flowDialog').addEventListener('close', () => {
+                row.tracker.close();
+                row.tracker = null;
+            }, {once: true});
+        });
+        updateProvider(row);
         const sessionId = node.querySelector('.session-id');
         sessionId.textContent = sessionId.title = session.sessionId;
         const time = node.querySelector('time');
@@ -291,6 +311,7 @@
 
     function updateRow(row, session) {
         row.session = session;
+        row.tracker?.update(session);
         const state = session.state || 'UNKNOWN';
         row.state.dataset.state = state;
         const status = expertStatus(session);
@@ -376,6 +397,11 @@
         agentSelect.prepend(trigger);
     }
 
+    const scenarioUI = {
+        showAgent: showAgentDescription,
+        providerIconFor: name => providerIcon(agentsByName.get(name)?.harnessProvider)
+    };
+
     // Each stage gets its own modal so the parent keeps its expanded decisions and scroll position.
     function showAgentDescription(agent) {
         const details = agentsByName.get(agent) ?? {agent};
@@ -383,10 +409,7 @@
         dialog.setAttribute('aria-label', agent);
         dialog.querySelector('h2').textContent = agent;
         dialog.querySelector('.agent-description').textContent = details.description?.trim() || 'No description available.';
-        AgentScenario.render(dialog.querySelector('.agent-scenario'), details, {
-            showAgent: showAgentDescription,
-            providerIconFor: name => providerIcon(agentsByName.get(name)?.harnessProvider)
-        });
+        AgentScenario.render(dialog.querySelector('.agent-scenario'), details, scenarioUI);
         dialog.addEventListener('close', () => dialog.remove(), {once: true});
         document.body.append(dialog);
         dialog.showModal();
@@ -394,35 +417,41 @@
 
     agentInfo.addEventListener('click', () => showAgentDescription(agentSelect.value));
 
-    let agentLoad = 0;
-    byId('newSession').addEventListener('click', async () => {
-        const version = ++agentLoad;
+    function populateAgents() {
+        const selected = agentSelect.value;
+        const options = [];
+        for (const {agent, harnessProvider} of agentsByName.values()) {
+            const option = new Option(agent, agent);
+            const icon = providerIcon(harnessProvider);
+            if (icon) {
+                option.dataset.provider = harnessProvider;
+                option.prepend(icon);
+            }
+            options.push(option);
+        }
+        // Preserve the customizable select's trigger when replacing its options.
+        agentSelect.replaceChildren(...agentSelect.querySelectorAll(':scope > button'), ...options);
+        if (agentsByName.has(selected)) agentSelect.value = selected;
+        renderRequestFields();
+        byId('submitStart').disabled = false;
+        agentInfo.disabled = false;
+        byId('startStatus').textContent = '';
+    }
+
+    byId('newSession').addEventListener('click', () => {
         collapseExpandedRow();
         startDialog.showModal();
-        agentSelect.options.length = 0;
-        agentInfo.disabled = true;
-        renderRequestFields();
-        byId('submitStart').disabled = true;
-        byId('startStatus').textContent = 'Loading available agents…';
-        try {
-            const agents = await loadAgents();
-            if (version !== agentLoad) return;
-            for (const {agent, harnessProvider} of agents) {
-                const option = new Option(agent, agent);
-                const icon = providerIcon(harnessProvider);
-                if (icon) {
-                    option.dataset.provider = harnessProvider;
-                    option.prepend(icon);
-                }
-                agentSelect.add(option);
-            }
-            renderRequestFields();
-            byId('submitStart').disabled = agents.length === 0;
-            agentInfo.disabled = agents.length === 0;
-            byId('startStatus').textContent = agents.length ? '' : 'No agents available.';
-        } catch (error) {
-            if (version === agentLoad) byId('startStatus').textContent = 'Could not load agents. ' + error.message;
+        if (agentsByName.size) {
+            populateAgents();
+        } else {
+            byId('startStatus').textContent = 'Loading available agents…';
         }
+        // A refresh must not reset a form the user has already started filling in.
+        void loadAgents().catch(error => {
+            if (startDialog.open && !agentSelect.options.length) {
+                byId('startStatus').textContent = 'Could not load agents. ' + error.message;
+            }
+        });
     });
 
     // The items an agent's request schema (the Base64 of its JSON text) asks for, in order: its

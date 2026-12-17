@@ -18,10 +18,12 @@ body { justify-content: flex-start; height: 100dvh; min-height: 0; }
 .session-table:not(:has(.session)) { display: none; }
 #sessions { --room-height: 60dvh; display: grid; gap: 6px; }
 .session-table-header, .session { min-width: 1250px; }
+.session-table:has(.track-flow:not([hidden])) { --tracker-width: 58px; }
+.session-table:has(.track-flow:not([hidden])) :is(.session-table-header, .session) { min-width: 1318px; }
 .session { border: 1px solid #314664; background: #142237; border-radius: 14px; }
 .session-table-header, .row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 172px 72px;
+    grid-template-columns: minmax(0, 1fr) 172px var(--tracker-width, ) 72px;
     align-items: center;
     gap: 10px;
     padding: 6px 12px;
@@ -110,6 +112,7 @@ time, code, small, #infoSession, #listStatus { color: #afc0d2; font-size: .79rem
    and the lever is pulled down out of them once it is aborted or has ended; the gradients are the page's #switch* defs */
 .svg-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
 .kill-switch {
+    grid-column: -2;
     display: grid;
     place-items: center;
     width: 72px;

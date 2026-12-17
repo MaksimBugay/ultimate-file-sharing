@@ -163,39 +163,40 @@ const AgentScenario = (() => {
             rows.push(row);
             return row;
         }
-        function connect(source, target, label, next) {
+        function connect(source, from, target, label, next) {
             if (target === next) {
-                add('arrow', {label});
+                add('arrow', {label, from, target});
             } else if (target === EXIT) {
-                add('arrow', {label});
+                add('arrow', {label, from, target});
                 add('end');
             } else if (stageRows.has(target) && stageRows.get(target) < source.line
                 && (!loops.length || loops.at(-1).end < stageRows.get(target))) {
-                loops.push({start: stageRows.get(target), end: source.line, label, target});
+                loops.push({start: stageRows.get(target), end: source.line, label, from, target});
                 source.loop = target;
             } else {
-                add('arrow', {label});
+                add('arrow', {label, from, target});
                 add('jump', {target});
             }
         }
 
         stages.forEach((stage, index) => {
+            const from = stage.stageNumber;
             const next = stages[index + 1]?.stageNumber;
             let source = add('stage', {stage});
             stageRows.set(stage.stageNumber, source.line);
             for (const [i, route] of stage.routes.entries()) {
                 const target = route.stageNumber;
                 if (route.unconditional) {
-                    connect(source, target, i ? 'No' : '', next);
+                    connect(source, from, target, i ? 'No' : '', next);
                     break;
                 }
-                add('arrow', {label: i ? 'No' : ''});
-                source = add('test', {route});
+                add('arrow', {label: i ? 'No' : '', from, testIndex: i});
+                source = add('test', {route, from});
                 if (i < stage.routes.length - 1) {
                     source.side = {label: 'Yes', target};
                 } else {
                     source.side = {label: 'No', target: EXIT};
-                    connect(source, target, 'Yes', next);
+                    connect(source, from, target, 'Yes', next);
                 }
             }
         });
@@ -302,7 +303,10 @@ const AgentScenario = (() => {
             let node;
             switch (row.kind) {
                 case 'stage': node = stageCard(row.stage, ui, row.stage.stageNumber === 0); break;
-                case 'arrow': node = element('div', 'flow-arrow', row.label); break;
+                case 'arrow':
+                    node = element('div', 'flow-arrow', row.label);
+                    ui.connector?.(node, row);
+                    break;
                 case 'test': node = decision(row.route); break;
                 case 'end': node = destination(EXIT, byNumber, graph); break;
                 case 'jump': node = destination(row.target, byNumber, graph); break;
@@ -313,6 +317,7 @@ const AgentScenario = (() => {
                 const branch = element('div', 'flow-branch');
                 branch.style.gridRow = row.line;
                 branch.append(element('span', 'flow-across', row.side.label), destination(row.side.target, byNumber, graph));
+                ui.connector?.(branch.firstElementChild, {from: row.from, ...row.side});
                 graph.append(branch);
             }
             if (row.loop !== undefined) node.setAttribute('aria-description', 'Return to stage ' + row.loop);
@@ -322,6 +327,7 @@ const AgentScenario = (() => {
             line.style.gridRow = loop.start + ' / ' + (loop.end + 1);
             line.append(element('span', '', loop.label || 'Repeat'));
             line.title = 'Return to stage ' + loop.target;
+            ui.connector?.(line, loop);
             graph.append(line);
         }
         return [heading, graph];
@@ -345,13 +351,14 @@ const AgentScenario = (() => {
         }
         try {
             section.append(...draw(scenario, ui));
+            return scenario;
         } catch (error) {
             console.error('Scenario rendering failed for', details.agent, error);
             section.textContent = 'Unable to render the scenario graph.';
         }
     }
 
-    return {render, readScenario, layout, normalizePredicate, formatCondition};
+    return {render, readScenario, layout, normalizePredicate, formatCondition, displayName};
 })();
 
 if (typeof module !== 'undefined') module.exports = AgentScenario;
