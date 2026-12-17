@@ -222,7 +222,9 @@
         row.track.addEventListener('click', () => {
             const details = agentsByName.get(row.session.agent);
             if (details?.harnessProvider !== 'COMAGENTS') return;
-            row.tracker = AgentFlow.open(byId('flowDialog'), row.session, details, scenarioUI, ACTOR_ACCOUNT_ID);
+            row.tracker = AgentFlow.open(byId('flowDialog'), row.session, details, {
+                ...scenarioUI, showResponse: () => showInfo(row.session, true)
+            }, ACTOR_ACCOUNT_ID);
             byId('flowDialog').addEventListener('close', () => {
                 row.tracker.close();
                 row.tracker = null;

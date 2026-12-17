@@ -54,6 +54,12 @@
 .track-map .flow-parallel-stage { grid-template-rows: 1fr; }
 .track-map .flow-parallel-stage .track-badge { grid-column: 1 / -1; }
 .track-map .flow-branch .flow-end { white-space: nowrap; padding-inline: 8px; }
+.track-map .flow-end:disabled { opacity: 1; cursor: default; }
+.track-map .flow-end:enabled:is(:hover, :focus-visible) {
+    background: #294465;
+    box-shadow: 0 0 8px currentColor;
+    text-decoration: underline;
+}
 .track-outcome:empty { display: none; }
 .track-outcome {
     margin-left: auto;

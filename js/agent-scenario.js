@@ -210,8 +210,17 @@ const AgentScenario = (() => {
         return node;
     }
 
-    function destination(target, stages, graph) {
-        if (target === EXIT) return element('span', 'flow-end', 'End');
+    function endNode(ui, label = 'End') {
+        if (!ui.showResponse) return element('span', 'flow-end', label);
+        const button = element('button', 'flow-end', label);
+        button.type = 'button';
+        button.setAttribute('aria-label', label + ' · View final response');
+        button.addEventListener('click', ui.showResponse);
+        return button;
+    }
+
+    function destination(target, stages, graph, ui) {
+        if (target === EXIT) return endNode(ui);
         const button = element('button', 'flow-jump', '↗ ' + target);
         button.title = 'Go to stage ' + target + ' · ' + displayName(stages.get(target).agent);
         button.setAttribute('aria-label', button.title);
@@ -284,7 +293,7 @@ const AgentScenario = (() => {
         }
         const allRun = stages.every(stage => stage.routes.some(route => route.unconditional));
         graph.append(element('div', 'flow-start', allRun ? 'All stages start together' : 'Matching stages start together'),
-            group, element('div', 'flow-arrow'), element('span', 'flow-end', 'Combine responses'));
+            group, element('div', 'flow-arrow'), endNode(ui, 'Combine responses'));
         return graph;
     }
 
@@ -308,15 +317,15 @@ const AgentScenario = (() => {
                     ui.connector?.(node, row);
                     break;
                 case 'test': node = decision(row.route); break;
-                case 'end': node = destination(EXIT, byNumber, graph); break;
-                case 'jump': node = destination(row.target, byNumber, graph); break;
+                case 'end': node = endNode(ui); break;
+                case 'jump': node = destination(row.target, byNumber, graph, ui); break;
             }
             node.style.gridRow = row.line;
             graph.append(node);
             if (row.side) {
                 const branch = element('div', 'flow-branch');
                 branch.style.gridRow = row.line;
-                branch.append(element('span', 'flow-across', row.side.label), destination(row.side.target, byNumber, graph));
+                branch.append(element('span', 'flow-across', row.side.label), destination(row.side.target, byNumber, graph, ui));
                 ui.connector?.(branch.firstElementChild, {from: row.from, ...row.side});
                 graph.append(branch);
             }

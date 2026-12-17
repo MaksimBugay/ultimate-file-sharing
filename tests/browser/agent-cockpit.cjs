@@ -131,6 +131,10 @@ test('only Comagents rows track parent history and live pushes while the chat is
         json: {browserAdvertisedUrl: 'wss://example.invalid/'},
         headers: {'Access-Control-Allow-Origin': '*'}
     }));
+    await page.route('http://localhost:8088/agent-response/session0', route => route.fulfill({
+        json: {agentContext: {items: [{type: 'STRING', name: 'verdict', value: 'APPROVED'}]}},
+        headers: {'Access-Control-Allow-Origin': '*'}
+    }));
     await page.goto(pathToFileURL(require.resolve('../../agent-cockpit.html')).href);
     await page.evaluate(() => {
         const channelId = 'comagents_agent_session_logs_session0';
@@ -144,6 +148,8 @@ test('only Comagents rows track parent history and live pushes while the chat is
             PushcaClient.onChannelMessageHandler(message('feature_developer', 2, 'done: success, 3 turns'));
             PushcaClient.onChannelMessageHandler(message('merge_request_review', 3, 'tool: Read'));
         };
+        window.finishScenario = () => PushcaClient.onChannelMessageHandler(message('agent-orchestrator', 4,
+            'software_factory session0 final response:\n{"items":[{"name":"verdict","value":"APPROVED"}]}'));
     });
     const trigger = page.locator('.track-flow:visible');
     await trigger.waitFor();
@@ -173,6 +179,17 @@ test('only Comagents rows track parent history and live pushes while the chat is
         assert.ok(await dialog.evaluate(el => el.clientWidth === innerWidth && el.clientHeight === innerHeight));
         await checkGeometry(dialog.locator('.flow-graph'));
     }
+    assert.equal(await dialog.locator('button.flow-end:enabled').count(), 0);
+    await page.evaluate(() => window.finishScenario());
+    const end = dialog.locator('.flow-across.passed + button.flow-end');
+    await end.click();
+    await page.locator('#infoDialog[open] #infoBody table').getByText('APPROVED').waitFor();
+    assert.equal(await page.textContent('#infoSession'), 'session0');
+    await page.click('#showInfoJson');
+    assert.match(await page.textContent('#infoBody pre'), /APPROVED/);
+    await page.keyboard.press('Escape');
+    assert.ok(await end.evaluate(el => el === document.activeElement));
+    assert.equal(await dialog.locator('details[open]').count(), 1);
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => window.stopped);
     await trigger.click();

@@ -246,6 +246,7 @@ const AgentFlow = (() => {
             ...ui, connector: (element, edge) => connectors.push({element, edge})
         });
         const trace = createTrace(scenario ?? {stages: []}, initial);
+        const responseButtons = map.querySelectorAll('button.flow-end');
         const cards = new Map();
         const decisions = new Map();
         let stageNumber;
@@ -347,6 +348,11 @@ const AgentFlow = (() => {
                 element.classList.toggle('passed', passed);
             }
             map.querySelector('.flow-parallel')?.classList.toggle('merged', final?.state === 'done');
+            // The final log can arrive before the next cockpit session refresh.
+            for (const button of responseButtons) {
+                button.disabled = !final && !terminal.has(session.state);
+                button.title = button.disabled ? 'Waiting for the final response' : 'View final response';
+            }
             for (const [number, card] of cards) {
                 const run = latest.get(number);
                 card.dataset.phase = run?.state ?? 'pending';
