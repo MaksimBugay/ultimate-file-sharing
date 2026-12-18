@@ -48,7 +48,7 @@ const AgentFlow = (() => {
         const result = response(text);
         const done = /^done: ([^,\s]+)/.exec(text);
         const state = done ? (done[1] === 'success' ? 'done' : 'error') : /^Question:\s*\S/.test(text) ? 'waiting' : 'active';
-        return {agent, id: sender.deviceId || agent, time: sendTime, state, text: text.slice(0, 240), ...result};
+        return {agent, id: sender.deviceId, time: sendTime, state, text: text.slice(0, 240), ...result};
     }
 
     // Infer only unambiguous routes between observed visits. Two alternatives
@@ -90,9 +90,9 @@ const AgentFlow = (() => {
                 const candidates = scenario.stages.filter(stage => stage.agent === event.agent);
                 if (!candidates.length) continue;
                 const key = event.agent + '/' + event.id;
-                const visit = visits.get(key) ?? {key, candidates, first: event.time, last: event, count: 0};
+                const visit = visits.get(key) ?? {key, candidates, first: event.time, last: event, messages: []};
                 visit.first = Math.min(visit.first, event.time);
-                visit.count++;
+                visit.messages.push(message);
                 if (visit.last.text === 'event: tool_progress' || (event.time >= visit.last.time
                     && event.text !== 'event: tool_progress')) visit.last = event;
                 visits.set(key, visit);
@@ -108,7 +108,7 @@ const AgentFlow = (() => {
             const counts = new Map();
             const runs = [];
             for (const visit of ordered) {
-                const {key, first, last, candidates, count} = visit;
+                const {key, first, last, candidates, messages} = visit;
                 const previous = runs.at(-1);
                 let stage;
                 if (candidates.length === 1) stage = candidates[0];
@@ -126,15 +126,19 @@ const AgentFlow = (() => {
                 if (state === 'active' || state === 'waiting') {
                     if (ended) state = final?.state === 'stopped' || session.state === 'KILLED' ? 'stopped' : 'ended';
                     else if (!parallel && visit !== ordered.at(-1)) state = 'ended';
-                    else if (session.waitingForExpert && session.activeSessionId === last.id) state = 'waiting';
+                    else if (session.waitingForExpert && last.id && session.activeSessionId === last.id) state = 'waiting';
                 }
-                runs.push({key, stage, attempt, first, count, ...last, state});
+                runs.push({key, stage, attempt, first, count: messages.length, ...last, state});
             }
             const last = runs.at(-1);
             if (!parallel && last && final?.state === 'done') last.next = transition(last.stage, -1);
             return {runs, final};
         }
-        return {add, snapshot};
+        function logs(key) {
+            const visit = visits.get(key);
+            return visit?.last.id ? visit.messages.slice().sort((a, b) => a.sendTime - b.sendTime) : [];
+        }
+        return {add, snapshot, logs};
     }
 
     // A read-only connection independent of the expandable chat iframe. Reopen
@@ -223,6 +227,78 @@ const AgentFlow = (() => {
         return el;
     }
 
+    // Keep an open log pinned to its sub-session even if the stage runs again.
+    function stageLogs(trace, clock, signal, renderLogResponse) {
+        const dialog = document.getElementById('stageLogs');
+        const title = dialog.querySelector('h2');
+        const id = dialog.querySelector('code');
+        const picker = dialog.querySelector('select');
+        const list = dialog.querySelector('ol');
+        const lines = new Map();
+        let selected;
+        let visits = [];
+
+        function clear() {
+            lines.clear();
+            list.replaceChildren();
+        }
+
+        function display() {
+            const run = visits.find(visit => visit.key === selected);
+            if (!run || run.count === lines.size) return;
+            const follow = !lines.size || list.scrollHeight - list.scrollTop - list.clientHeight < 48;
+            id.textContent = run.id;
+            trace.logs(selected).forEach(({messageId, sendTime, body}, index) => {
+                let line = lines.get(messageId);
+                if (!line) {
+                    line = node('li', '');
+                    const time = node('time', '', clock.format(sendTime));
+                    time.title = new Date(sendTime).toLocaleString();
+                    line.append(time, renderLogResponse(body) ?? node('span', '', body));
+                    lines.set(messageId, line);
+                }
+                if (list.children[index] !== line) list.insertBefore(line, list.children[index] ?? null);
+            });
+            if (follow) list.scrollTop = list.scrollHeight;
+        }
+
+        function update(runs) {
+            if (!dialog.open) return;
+            const run = runs.find(item => item.key === selected);
+            if (!run) return;
+            const matches = runs.filter(item => item.id && item.stage === run.stage);
+            if (matches.length !== visits.length || matches.some((item, i) => item.key !== visits[i].key)) {
+                picker.replaceChildren(...matches.map(item => new Option('Visit ' + item.attempt, item.key)));
+                picker.value = selected;
+                picker.hidden = matches.length < 2;
+            }
+            visits = matches;
+            display();
+        }
+        picker.addEventListener('change', () => {
+            selected = picker.value;
+            clear();
+            display();
+        }, {signal});
+        function reset() {
+            selected = null;
+            visits = [];
+            picker.replaceChildren();
+            id.textContent = title.textContent = '';
+            clear();
+        }
+        dialog.addEventListener('close', () => { if (!dialog.open) reset(); }, {signal});
+        signal.addEventListener('abort', () => { dialog.close(); reset(); }, {once: true});
+        function show(run, runs) {
+            reset();
+            selected = run.key;
+            title.textContent = 'Stage ' + run.stage.stageNumber + ' · ' + AgentScenario.displayName(run.agent);
+            dialog.showModal();
+            update(runs);
+        }
+        return {show, update};
+    }
+
     function open(dialog, initial, details, ui, account) {
         const find = selector => dialog.querySelector(selector);
         const map = find('.track-map');
@@ -246,6 +322,8 @@ const AgentFlow = (() => {
             ...ui, connector: (element, edge) => connectors.push({element, edge})
         });
         const trace = createTrace(scenario ?? {stages: []}, initial);
+        const logs = stageLogs(trace, clock, signal, ui.renderLogResponse);
+        let runs = [];
         const responseButtons = map.querySelectorAll('button.flow-end');
         const cards = new Map();
         const decisions = new Map();
@@ -264,9 +342,21 @@ const AgentFlow = (() => {
         // Normalize the dash lengths to one full circuit at any card size.
         for (const rect of light.querySelectorAll('rect')) rect.setAttribute('pathLength', '100');
         for (const card of map.querySelectorAll('.flow-stage')) {
-            const badge = node('span', 'track-badge');
+            const number = Number(card.dataset.stage);
+            const badge = node('button', 'track-badge');
+            badge.type = 'button';
+            badge.setAttribute('aria-haspopup', 'dialog');
+            badge.setAttribute('aria-controls', 'stageLogs');
+            badge.setAttribute('aria-label', 'View logs for stage ' + number + ' · ' + card.querySelector('strong').textContent);
+            card.addEventListener('click', event => {
+                if (event.target.closest('.flow-info')) return;
+                const run = runs.findLast(item => item.id && item.stage?.stageNumber === number);
+                if (!run) return;
+                badge.focus({preventScroll: true});
+                logs.show(run, runs);
+            });
             card.append(badge, light.cloneNode(true));
-            cards.set(Number(card.dataset.stage), card);
+            cards.set(number, card);
         }
 
         function setFollow(value) {
@@ -319,7 +409,7 @@ const AgentFlow = (() => {
             button.dataset.target = number;
             button.disabled = number === undefined;
             button.dataset.phase = run.state;
-            button.title = (number === undefined ? 'Session ' : 'Show stage ' + number + ' · ') + run.id;
+            button.title = (number === undefined ? 'Session ' : 'Show stage ' + number + ' · ') + (run.id || run.agent);
             const [badge, title, time, detail, meta] = button.children;
             badge.textContent = number ?? '–';
             title.textContent = AgentScenario.displayName(run.agent);
@@ -333,7 +423,10 @@ const AgentFlow = (() => {
         }
 
         function paint() {
-            const {runs, final} = trace.snapshot(session);
+            const snapshot = trace.snapshot(session);
+            const {final} = snapshot;
+            runs = snapshot.runs;
+            logs.update(runs);
             const latest = new Map();
             let current;
             runs.forEach((run, i) => {
@@ -357,7 +450,10 @@ const AgentFlow = (() => {
                 const run = latest.get(number);
                 card.dataset.phase = run?.state ?? 'pending';
                 card.classList.toggle('passed', run?.state === 'done' || (run?.state === 'ended' && !!run.next));
-                card.querySelector('.track-badge').textContent = labels[card.dataset.phase]
+                const badge = card.querySelector('.track-badge');
+                badge.disabled = !runs.some(item => item.id && item.stage?.stageNumber === number);
+                card.title = badge.disabled ? '' : 'View sub-session logs';
+                badge.textContent = labels[card.dataset.phase]
                     + (run?.attempt > 1 ? ' · Visit ' + run.attempt : '');
                 decisions.get(number)?.forEach((outcome, i) => {
                     outcome.textContent = run?.next?.answers[i] ?? '';

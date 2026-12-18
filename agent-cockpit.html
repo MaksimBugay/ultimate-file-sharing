@@ -252,6 +252,20 @@
         </section>
     </div>
 </dialog>
+<dialog id="stageLogs" aria-labelledby="stageLogsTitle">
+    <header>
+        <div>
+            <span class="log-caption">Stage logs · Read only</span>
+            <h2 id="stageLogsTitle"></h2>
+        </div>
+        <button type="button" class="close" aria-label="Close stage logs" autofocus>×</button>
+    </header>
+    <div class="log-session">
+        <code></code>
+        <select aria-label="Stage visit" hidden></select>
+    </div>
+    <ol class="log-messages" aria-label="Sub-session messages" tabindex="0"></ol>
+</dialog>
 <dialog id="abortDialog" aria-labelledby="abortTitle" aria-describedby="abortWarning">
     <header><h2 id="abortTitle">Abort session?</h2><button type="button" class="close" aria-label="Close">×</button></header>
     <p id="abortSession"></p>

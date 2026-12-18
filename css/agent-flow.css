@@ -132,6 +132,41 @@
     letter-spacing: .02em;
 }
 .track-badge, .track-state, .track-channel { display: flex; gap: 7px; align-items: center; }
+.track-badge { background: transparent; padding: 0; border: 0; text-align: left; }
+.track-badge:disabled { opacity: 1; cursor: default; }
+.track-map .flow-stage:has(.track-badge:enabled) { cursor: pointer; }
+.track-map .flow-stage:hover:not(:has(.flow-info:hover)) .track-badge:enabled,
+.track-badge:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
+#stageLogs { width: min(940px, 96vw); max-height: 92dvh; padding: clamp(12px, 3vw, 24px); }
+#stageLogs[open] { display: flex; flex-direction: column; gap: 14px; overflow: hidden; }
+#stageLogs h2, .log-session code { overflow-wrap: anywhere; }
+.log-caption { color: #80edd0; font-size: .73rem; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; }
+.log-session { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.log-session select { flex: none; width: auto; margin: 0; padding: 6px; font-size: .83rem; }
+.log-session select[hidden] { display: none; }
+.log-messages {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border: 1px solid #324c6a;
+    border-radius: 12px;
+    background: #0e1a2c;
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+.log-messages li { display: flex; gap: 16px; padding: 12px 16px; align-items: baseline; }
+.log-messages li + li { border-top: 1px solid #253a55; }
+.log-messages time { flex: none; font-variant-numeric: tabular-nums; color: #84dcca; }
+.log-messages li > span { white-space: pre-wrap; overflow-wrap: anywhere; font: .85rem/1.6 ui-monospace, monospace; }
+.log-messages .context-table { margin: 0; min-width: 0; width: 100%; overflow-wrap: anywhere; }
+.log-messages .context-table caption { margin-bottom: 6px; text-align: left; }
+.log-messages .context-table :is(th, td) { border: 1px solid #314664; }
+.log-messages .context-table thead th { background: #172941; color: #d7e7fb; }
+.log-messages .context-table tbody th { font-weight: 500; }
+@media (max-width: 600px) {
+    .log-messages li { flex-direction: column; gap: 4px; padding: 10px; }
+    .log-messages .value-actions { flex-direction: column; }
+}
 .track-state {
     padding: 6px 12px;
     border-radius: 20px;

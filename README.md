@@ -27,6 +27,10 @@ even when the chat is collapsed. Each agent session gets a timeline entry with
 its latest activity. Select an entry to locate its stage. Scrolling pauses
 automatic following. Click **Follow** to resume or press **Esc** to close.
 
+Click a stage card to read that sub-session's full log messages as they arrive.
+For a repeated stage, the newest visit opens first. Use the visit selector to
+inspect an earlier run. The info icon still opens the agent description.
+
 The tracker matches agent accounts to stages and uses sender device IDs to
 distinguish repeat visits. Times reflect observed messages. A stage can be
 running before its first log appears. Yes/No markers are inferred when only

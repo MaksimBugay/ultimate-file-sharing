@@ -223,7 +223,7 @@
             const details = agentsByName.get(row.session.agent);
             if (details?.harnessProvider !== 'COMAGENTS') return;
             row.tracker = AgentFlow.open(byId('flowDialog'), row.session, details, {
-                ...scenarioUI, showResponse: () => showInfo(row.session, true)
+                ...scenarioUI, renderLogResponse, showResponse: () => showInfo(row.session, true)
             }, ACTOR_ACCOUNT_ID);
             byId('flowDialog').addEventListener('close', () => {
                 row.tracker.close();
@@ -689,12 +689,33 @@
         content.append(value, actions);
     }
 
+    // Stage agents post plain context JSON. Nested scenarios prefix it with a label line.
+    function renderLogResponse(body) {
+        const text = body.trim();
+        const newline = text.indexOf('\n');
+        const labeled = !text.startsWith('{') && newline > 0;
+        const json = labeled ? text.slice(newline + 1).trimStart() : text;
+        if (!json.startsWith('{')) return null;
+        let items;
+        try {
+            items = JSON.parse(json).items;
+        } catch {
+            return null;
+        }
+        if (!Array.isArray(items) || !items.length || !items.every(item => contextTypes.has(item?.type)
+            && typeof item.name === 'string' && typeof item.value === 'string'
+            && (item.description == null || typeof item.description === 'string'))) return null;
+        const table = renderItemsTable(items, 'Description');
+        if (labeled) table.createCaption().textContent = text.slice(0, newline);
+        return table;
+    }
+
     // a read-only table of context items: text with a copy button, http(s) URLs as links
-    function renderItemsTable(items) {
+    function renderItemsTable(items, firstHeading = 'Description or name') {
         const table = document.createElement('table');
         table.className = 'context-table';
         const heading = table.createTHead().insertRow();
-        for (const text of ['Description or name', 'Value']) {
+        for (const text of [firstHeading, 'Value']) {
             const header = document.createElement('th');
             header.scope = 'col';
             header.textContent = text;

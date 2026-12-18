@@ -114,17 +114,17 @@ test('stage info keeps the parent graph, focus, scroll position and selected age
     assert.deepEqual(errors, []);
 });
 
-test('only Comagents rows track parent history and live pushes while the chat is collapsed', async t => {
+async function trackerPage(t, catalog = agents) {
     const browser = await chromium.launch({channel: 'chrome'});
     t.after(() => browser.close());
     const page = await browser.newPage();
     page.setDefaultTimeout(5000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    const agentSessions = [agents[0], agents[2]].map(({agent}, i) =>
+    const agentSessions = [catalog[0], agents[2]].map(({agent}, i) =>
         ({agent, sessionId: 'session' + i, state: 'RUNNING', createdAt: Date.now()}));
     await page.route('http://localhost:8088/**', route => route.fulfill({
-        json: route.request().url().endsWith('/agents') ? {agents} : {agentSessions},
+        json: route.request().url().endsWith('/agents') ? {agents: catalog} : {agentSessions},
         headers: {'Access-Control-Allow-Origin': '*'}
     }));
     await page.route('https://secure.fileshare.ovh/pushca/open-connection', route => route.fulfill({
@@ -140,6 +140,11 @@ test('only Comagents rows track parent history and live pushes while the chat is
         const channelId = 'comagents_agent_session_logs_session0';
         const message = (agent, time, body) => ({channelId, messageId: String(time), sendTime: time, body,
             sender: {accountId: agent + '@comagents.com', deviceId: agent + '-id'}});
+        window.pushLog = (agent, time, body, deviceId) => {
+            const log = message(agent, time, body);
+            if (deviceId) log.sender.deviceId = deviceId;
+            PushcaClient.onChannelMessageHandler(log);
+        };
         PushcaClient.openWebSocket = open => open();
         PushcaClient.stopWebSocket = () => { window.stopped = true; };
         PushcaClient.getChannels = async () => ({channels: [{channel: {id: channelId}}]});
@@ -157,9 +162,30 @@ test('only Comagents rows track parent history and live pushes while the chat is
     assert.ok(await trigger.evaluate(el => el.nextElementSibling.matches('.kill-switch') && Boolean(el.title)));
     await trigger.click();
     const dialog = page.locator('#flowDialog[open]');
+    await dialog.locator('.track-channel.online').waitFor();
+    t.after(() => assert.deepEqual(errors, []));
+    return {page, dialog, trigger};
+}
+
+test('only Comagents rows track parent history and live pushes while the chat is collapsed', async t => {
+    const {page, dialog, trigger} = await trackerPage(t);
     await dialog.locator('[data-stage="0"][data-phase=active]').waitFor();
     await dialog.locator('summary').first().click();
+    const developer = dialog.locator('[data-stage="0"]');
+    await developer.locator('strong').click();
+    const logs = page.locator('#stageLogs[open]');
+    await logs.getByText('init: model').waitFor();
+    assert.equal(await logs.locator('code').textContent(), 'feature_developer-id');
+    assert.equal(await logs.locator('input, textarea, [contenteditable], iframe').count(), 0);
     await page.evaluate(() => window.advance());
+    await logs.getByText('done: success, 3 turns').waitFor();
+    assert.deepEqual(await logs.locator('li span').allTextContents(), ['init: model', 'done: success, 3 turns']);
+    await page.keyboard.press('Escape');
+    assert.ok(await developer.locator('.track-badge').evaluate(el => el === document.activeElement));
+    await developer.locator('.flow-info').click();
+    await page.locator('.agent-description-dialog[open]').waitFor();
+    assert.equal(await logs.count(), 0);
+    await page.keyboard.press('Escape');
     await dialog.locator('[data-stage="1"][data-phase=active]').waitFor();
     assert.equal(await dialog.locator('[data-stage="0"]').getAttribute('data-phase'), 'done');
     assert.equal(await dialog.locator('.flow-stage.passed').count(), 1);
@@ -196,7 +222,61 @@ test('only Comagents rows track parent history and live pushes while the chat is
     await dialog.locator('[data-stage="0"][data-phase=active]').waitFor();
     assert.equal(await dialog.locator('.track-entry').count(), 1);
     await dialog.locator('.close').click();
-    assert.deepEqual(errors, []);
+});
+
+test('a repeated stage keeps the selected visit open and reopens on the latest sub-session', async t => {
+    const {page, dialog} = await trackerPage(t);
+    await page.evaluate(() => window.advance());
+    const review = dialog.locator('[data-stage="1"] .track-badge:enabled');
+    await review.press('Enter');
+    const logs = page.locator('#stageLogs[open]');
+    await logs.getByText('tool: Read').waitFor();
+    await page.evaluate(() => {
+        window.pushLog('review_comments_fixstor', 4, 'tool: Edit');
+        window.pushLog('merge_request_review', 5, 'second review', 'review-2');
+    });
+    await logs.locator('select').waitFor();
+    assert.deepEqual(await logs.locator('li span').allTextContents(), ['tool: Read']);
+    await logs.locator('select').selectOption({label: 'Visit 2'});
+    assert.equal(await logs.locator('code').textContent(), 'review-2');
+    assert.deepEqual(await logs.locator('li span').allTextContents(), ['second review']);
+    await logs.locator('select').selectOption({label: 'Visit 1'});
+    await logs.locator('.close').click();
+    await review.click();
+    assert.equal(await logs.locator('code').textContent(), 'review-2');
+});
+
+test('parallel stage cards isolate concurrent logs on a narrow screen', async t => {
+    const stages = ['BINANCE', 'COINBASE', 'KRAKEN'].map((name, i) => stage(i, name, -1, 'ALWAYS_TRUE'));
+    const scenario = Buffer.from(JSON.stringify({executionStrategy: 'PARALLEL', stages})).toString('base64');
+    const {page, dialog} = await trackerPage(t, [{agent: 'BTC', harnessProvider: 'COMAGENTS', scenario}, ...agents]);
+    await page.setViewportSize({width: 375, height: 812});
+    await page.evaluate(() => {
+        window.pushLog('binance', 2, 'Binance price');
+        window.pushLog('coinbase', 3, 'Coinbase price');
+        window.pushLog('kraken', 4, 'Kraken price');
+        window.pushLog('coinbase', 5, 'done: success');
+    });
+    await dialog.locator('.flow-parallel [data-stage="1"].passed').click();
+    const logs = page.locator('#stageLogs[open]');
+    assert.deepEqual(await logs.locator('li span').allTextContents(), ['Coinbase price', 'done: success']);
+    assert.ok(await logs.locator('select').isHidden());
+    const price = 'Coinbase: 45029.81 USDT (2026-12-18 06:21 UTC, https://www.coinbase.com/price/bitcoin)';
+    await page.evaluate(value => {
+        window.pushLog('coinbase', 6, '{"items":[null]}');
+        window.pushLog('coinbase', 7, JSON.stringify({items: [{type: 'STRING', name: 'btc_usdt_rate', value}]}));
+    }, price);
+    const table = logs.locator('table');
+    await table.waitFor();
+    assert.deepEqual(await table.locator('thead th').allTextContents(), ['Description', 'Value']);
+    assert.equal(await table.locator('tbody th').textContent(), 'btc_usdt_rate');
+    assert.equal(await table.locator('.context-table-value').textContent(), price);
+    assert.ok(await table.getByRole('button', {name: 'Copy btc_usdt_rate'}).isVisible());
+    assert.equal(await logs.locator('li > span').last().textContent(), '{"items":[null]}');
+    for (const width of [375, 1220]) {
+        await page.setViewportSize({width, height: 812});
+        assert.ok(await logs.locator('ol').evaluate(el => el.scrollWidth <= el.clientWidth));
+    }
 });
 
 test('empty catalogs retry and never clear the last usable agent picker or session metadata', async t => {

@@ -42,6 +42,20 @@ test('parallel agents update independently and progress keeps a question visible
     assert.deepEqual(trace.snapshot(parent).runs.map(r => r.state), ['done', 'error', 'active']);
 });
 
+test('stage logs keep full messages in order and isolate visits, even with late history and replays', () => {
+    const trace = createTrace({stages}, parent);
+    const text = 'tool: Read\n' + 'x'.repeat(500);
+    const live = message(6, 'review', text, 'second');
+    trace.add([live, message(7, 'review', 'event: tool_progress', 'second')]);
+    trace.add([message(1, 'review', 'first visit'), message(2, 'fix', 'other stage'),
+        message(3, 'review', 'unknown visit', null), message(5, 'review', 'init', 'second'), live,
+        final(8, 'factory parent')]);
+    const {runs} = trace.snapshot(parent);
+    assert.deepEqual(trace.logs(runs.at(-1).key).map(m => m.body), ['init', text, 'event: tool_progress']);
+    assert.deepEqual(trace.logs(runs[0].key).map(m => m.body), ['first visit']);
+    assert.deepEqual(trace.logs(runs[2].key), []);
+});
+
 test('only the orchestrator can finalize the selected scenario and a nested final updates its own stage', () => {
     const trace = createTrace({stages}, parent);
     trace.add([message(1, 'developer', 'factory parent final response:\n{"items":[]}'),
