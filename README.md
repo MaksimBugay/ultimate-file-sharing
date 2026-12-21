@@ -13,8 +13,8 @@ downloads the bridge from the orchestrator, checks it and runs it in the termina
 id on every start). The bridge tells the cockpit its device
 id and state over Pushca, signed with that secret, so the cockpit takes it from your bridge only: the light on
 **Connect browser** turns amber while the bridge runs without its browser; once it is ready, the dialog closes by
-itself and **Close browser bridge** takes its place, which stops the bridge (a signed command). Silent for three
-heartbeats (90 seconds), the bridge counts as gone: Connect browser is back and its device id forgotten. An
+itself and **Close browser bridge** takes its place, which stops the bridge (a signed command). Silent for 25 seconds
+(its heartbeat comes every 10), the bridge counts as gone: Connect browser is back and its device id forgotten. An
 agent that uses your browser asks for `browser_bridge_device_id`: the cockpit fills it in itself with the ready bridge's
 device id (masked and read-only; the eye shows it), and the agent can't start while the bridge isn't ready.
 

@@ -15,11 +15,11 @@
     const UNIQUE_DEVICE_ID_STORAGE_KEY = 'agentCockpit.uniqueDeviceId';
     // the secret this cockpit gives the bridge, kept in this browser: the bridge signs its health with it
     const HEALTH_SECRET_STORAGE_KEY = 'agentCockpit.healthSecret';
-    // the bridge's health message, every 30 s while it is connected: silent for three of them, it is taken for gone and
-    // its device id forgotten; and one sent over 75 s ago (or ahead) isn't taken, nor is the cockpit's close command
+    // the bridge's health message, every 10 s while it is connected: silent for 25 s, it is taken for gone and its
+    // device id forgotten; and one sent over 75 s ago (or ahead) isn't taken, nor is the cockpit's close command
     const BRIDGE_HEALTH_TYPE = 'agent-browser-bridge-health';
     const BRIDGE_CLOSE_TYPE = 'agent-browser-bridge-close';
-    const BRIDGE_SILENCE_MS = 3 * 30000;
+    const BRIDGE_SILENCE_MS = 25000;
     const BRIDGE_MESSAGE_ACCEPTED_MS = 75000;
     // where the cockpit's close command goes: the bridge on the device it told
     const BRIDGE_ACCOUNT_ID = 'agent-browser-bridge@comagents.com';

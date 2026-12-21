@@ -94,10 +94,10 @@ Other: `html/` header/footer/popup fragments, `privacy/`, `manual/` (user docs +
 - **Connect browser** builds agent-browser-bridge's launch command from `BACKEND_BASE_URL` and
   `ACTOR_ACCOUNT_ID` (`/agent-cockpit/browser-bridge/launch.sh` or `.ps1` on the orchestrator), with `--udid` /
   `-Udid` when **Unique device id** is ticked (`localStorage` `agentCockpit.uniqueDeviceId`). The bridge's health
-  message (`{"type": "agent-browser-bridge-health", "deviceId", "ready", "sentAt", "signature"}`, every 30 s while
+  message (`{"type": "agent-browser-bridge-health", "deviceId", "ready", "sentAt", "signature"}`, every 10 s while
   connected) counts only when its signature, HMAC-SHA256 of `type|deviceId|ready|sentAt` keyed with the secret the
   cockpit made (`localStorage` `agentCockpit.healthSecret`, passed as `--health-secret` / `-HealthSecret`), matches
-  and `sentAt` is within 75 s; it sets its light (ready, running, or off after 90 s, three heartbeats, of silence,
+  and `sentAt` is within 75 s; it sets its light (ready, running, or off after 25 s of silence,
   which also forgets the device id) and its device id (`agentCockpit.deviceId`). Once ready, the Connect browser
   dialog closes and **Close browser bridge** replaces the button: it sends the bridge
   `{"type": "agent-browser-bridge-close", "deviceId", "sentAt", "signature"}` (HMAC of `type|deviceId|sentAt`) through

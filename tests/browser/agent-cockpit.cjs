@@ -521,12 +521,12 @@ test('a ready bridge closes the dialog, puts Close browser bridge in place, and 
         assert.equal(command.signature, createHmac('sha256', await secret())
             .update(`agent-browser-bridge-close|${BRIDGE_DEVICE_ID}|${command.sentAt}`).digest('hex'));
 
-        // heard again, then silent for three heartbeats: gone, its device id forgotten, and the agent can't start
+        // heard again, then silent for 25 s: gone, its device id forgotten, and the agent can't start
         await tell(true);
         await close.waitFor();
-        await page.clock.fastForward(80_000);
-        assert.ok(await close.isVisible(), 'two heartbeats missed are no outage yet');
         await page.clock.fastForward(20_000);
+        assert.ok(await close.isVisible(), 'two heartbeats missed are no outage yet');
+        await page.clock.fastForward(10_000);
         await connect.waitFor();
         assert.equal(await storedId(), null);
         await page.click('#newSession');
