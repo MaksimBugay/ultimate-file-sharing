@@ -5,6 +5,14 @@ share any file from you machine in two clicks
 
 Open `agent-cockpit.html` with the Comagents backend running on `localhost:8088`.
 
+### Connect browser
+
+**Connect browser** shows the command that runs agent-browser-bridge on your computer, for macOS, Linux or Windows,
+with the cockpit's orchestrator and account filled in: it downloads the bridge from the orchestrator, checks it and
+runs it in the terminal. The cockpit makes the bridge's device id with the bridge's own fingerprint calculation and
+gives it to the bridge in the command: your account's, the same in every browser, or with **Unique device id** this
+browser's own. It is kept in this browser and filled into every `device_id` an agent asks for.
+
 ### Explore an agent
 
 Choose **Start agent session**, select an agent, then click the info button beside

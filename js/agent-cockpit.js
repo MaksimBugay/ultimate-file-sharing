@@ -4,6 +4,11 @@
     const ACTOR_ACCOUNT_ID = 'MBugai';
     const REFRESH_MS = 10000;
     const CHAT_ORIGIN = 'https://secure.fileshare.ovh';
+    // the context item an agent that uses the person's browser is asked for: their bridge's device id
+    const DEVICE_ID_FIELD = 'device_id';
+    // the bridge's device id this cockpit makes and gives it, kept in this browser as {id, unique}: of the account, or
+    // unique to this browser (Unique device id)
+    const DEVICE_ID_STORAGE_KEY = 'agentCockpit.deviceId';
     const PROVIDER_NAMES = new Map([['CLAUDE_CODE', 'Anthropic'], ['CODEX', 'OpenAI'], ['COMAGENTS', 'Comagents']]);
     // a session in one of these can't be aborted any more
     const ENDED_STATES = new Set(['DONE', 'KILLED']);
@@ -440,6 +445,103 @@
         byId('startStatus').textContent = '';
     }
 
+    // the local browser bridge: the command that downloads and runs it, from this cockpit's orchestrator and for its
+    // account, on each system, with the device id this cockpit gives it
+    const bridgeDialog = byId('bridgeDialog');
+    const bridgeSystemButtons = bridgeDialog.querySelectorAll('[data-system]');
+    const uniqueDeviceIdBox = byId('bridgeUniqueDeviceId');
+    const shellQuote = text => `'${text.replaceAll("'", "'\\''")}'`;
+    const powerShellQuote = text => `'${text.replaceAll("'", "''")}'`;
+    const bridgeScripts = BACKEND_BASE_URL + '/agent-cockpit/browser-bridge';
+    let bridgeSystem = 'macos';
+
+    function bridgeCommand(system, deviceId) {
+        if (system === 'windows') {
+            return `& ([scriptblock]::Create((irm ${powerShellQuote(bridgeScripts + '/launch.ps1')}))) `
+                + `-OrchestratorUrl ${powerShellQuote(BACKEND_BASE_URL)} -Owner ${powerShellQuote(ACTOR_ACCOUNT_ID)}`
+                + (deviceId ? ` -DeviceId ${powerShellQuote(deviceId)}` : '');
+        }
+        return `curl -fsSL ${shellQuote(bridgeScripts + '/launch.sh')} | sh -s -- --orchestrator-url `
+            + `${shellQuote(BACKEND_BASE_URL)} --owner ${shellQuote(ACTOR_ACCOUNT_ID)}`
+            + (deviceId ? ` --device-id ${shellQuote(deviceId)}` : '');
+    }
+
+    function showBridgeCommand(system) {
+        bridgeSystem = system;
+        const deviceId = readDeviceId();
+        for (const button of bridgeSystemButtons) button.setAttribute('aria-pressed', button.dataset.system === system);
+        uniqueDeviceIdBox.checked = deviceId?.unique === true;
+        byId('bridgeCommand').textContent = bridgeCommand(system, deviceId?.id ?? null);
+        byId('bridgeDeviceId').hidden = deviceId === null;
+        byId('bridgeDeviceIdValue').textContent = deviceId?.id ?? '';
+    }
+
+    // {id, unique}, or null while none is made yet
+    function readDeviceId() {
+        try {
+            const stored = JSON.parse(localStorage.getItem(DEVICE_ID_STORAGE_KEY));
+            return typeof stored?.id === 'string' && stored.id ? {id: stored.id, unique: stored.unique === true} : null;
+        } catch {
+            return null;
+        }
+    }
+
+    function storeDeviceId(deviceId) {
+        try {
+            localStorage.setItem(DEVICE_ID_STORAGE_KEY, JSON.stringify(deviceId));
+        } catch {
+            // no storage here: it is made again next time
+        }
+    }
+
+    // the bridge's device id, made with its own fingerprint calculation, from the orchestrator: of this cockpit's
+    // account, the same in every browser, or unique, with a random value too, this browser's
+    async function makeDeviceId(unique) {
+        const {fingerprint} = await import(bridgeScripts + '/fingerprint.js');
+        const parts = unique ? [ACTOR_ACCOUNT_ID, crypto.randomUUID()] : [ACTOR_ACCOUNT_ID];
+        storeDeviceId({id: await fingerprint(...parts), unique});
+    }
+
+    // in the open dialog: the device id made anew, or why it couldn't be, and the command with it
+    async function remakeDeviceId(unique) {
+        byId('bridgeStatus').textContent = '';
+        try {
+            await makeDeviceId(unique);
+        } catch (error) {
+            byId('bridgeStatus').textContent = 'Could not make a device id. ' + error.message;
+        }
+        showBridgeCommand(bridgeSystem);
+    }
+
+    uniqueDeviceIdBox.addEventListener('change', () => remakeDeviceId(uniqueDeviceIdBox.checked));
+
+    // the account's device id, unless one is made already: filled in from then on
+    if (readDeviceId() === null) {
+        makeDeviceId(false).catch(() => {
+            // the orchestrator can't be reached now: made when the dialog is opened, or on the next visit
+        });
+    }
+
+    function thisSystem() {
+        const platform = navigator.userAgentData?.platform ?? navigator.platform ?? '';
+        if (/win/i.test(platform)) return 'windows';
+        return /mac/i.test(platform) ? 'macos' : 'linux';
+    }
+
+    for (const button of bridgeSystemButtons) {
+        button.addEventListener('click', () => showBridgeCommand(button.dataset.system));
+    }
+    byId('copyBridgeCommand').addEventListener('click', event => {
+        void copyText(event.currentTarget, byId('bridgeCommand').textContent);
+    });
+    byId('connectBrowser').addEventListener('click', () => {
+        byId('bridgeStatus').textContent = '';
+        showBridgeCommand(thisSystem());
+        bridgeDialog.showModal();
+        // none made on load: the orchestrator couldn't be reached then
+        if (readDeviceId() === null) void remakeDeviceId(false);
+    });
+
     byId('newSession').addEventListener('click', () => {
         collapseExpandedRow();
         startDialog.showModal();
@@ -595,6 +697,10 @@
                 nodes.push(node);
                 if (field.type === 'GITHUB_REPOSITORY' && part.key === 'value') {
                     nodes.push(createRequestPrimaryActions(index));
+                }
+                // the bridge's device id this cockpit gives it
+                if (field.type === 'STRING' && field.name === DEVICE_ID_FIELD && part.key === 'value' && !input.value) {
+                    input.value = readDeviceId()?.id ?? '';
                 }
             }
             requestInputs.push(inputs);

@@ -329,3 +329,123 @@ test('empty catalogs retry and never clear the last usable agent picker or sessi
     await page.click('#newSession');
     assert.equal(await page.locator('#agent option').count(), 2);
 });
+
+// the cockpit with a catalog of agents and no sessions; POST /start answers with a new session, and the orchestrator's
+// fingerprint.js records what it is given and answers with a fixed device id: one for the account alone, another for
+// the account and a random value
+const ACCOUNT_DEVICE_ID = 'a'.repeat(64);
+const UNIQUE_DEVICE_ID = 'f'.repeat(64);
+
+async function cockpitPage(t, catalog) {
+    const browser = await chromium.launch({channel: 'chrome'});
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    page.setDefaultTimeout(5000);
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    t.after(() => assert.deepEqual(errors, []));
+    const started = [];
+    await page.route('http://localhost:8088/**', route => {
+        const url = route.request().url();
+        if (url.endsWith('/fingerprint.js')) {
+            return route.fulfill({contentType: 'text/javascript', headers: {'Access-Control-Allow-Origin': '*'},
+                body: `export async function fingerprint(...parts) {
+                    window.fingerprinted = parts;
+                    return parts.length === 1 ? '${ACCOUNT_DEVICE_ID}' : '${UNIQUE_DEVICE_ID}';
+                }`});
+        }
+        if (url.endsWith('/start')) started.push(route.request().postDataJSON());
+        return route.fulfill({
+            json: url.endsWith('/agents') ? {agents: catalog}
+                : url.endsWith('/start') ? {sessionId: 'session-' + started.length} : {agentSessions: []},
+            headers: {'Access-Control-Allow-Origin': '*'}
+        });
+    });
+    await page.goto(pathToFileURL(require.resolve('../../agent-cockpit.html')).href);
+    return {page, started};
+}
+
+test('the connect browser dialog gives the launch command of each system with the device id, ready to copy',
+    async t => {
+        const {page} = await cockpitPage(t, agents);
+        await page.evaluate(() => {
+            window.copied = [];
+            Object.defineProperty(navigator, 'clipboard', {value: {writeText: async text => window.copied.push(text)}});
+        });
+        const unix = id => "curl -fsSL 'http://localhost:8088/agent-cockpit/browser-bridge/launch.sh' | sh -s -- "
+            + `--orchestrator-url 'http://localhost:8088' --owner 'MBugai' --device-id '${id}'`;
+        const windows = id => "& ([scriptblock]::Create((irm 'http://localhost:8088/agent-cockpit/browser-bridge/"
+            + "launch.ps1'))) -OrchestratorUrl 'http://localhost:8088' -Owner 'MBugai' " + `-DeviceId '${id}'`;
+        const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('agentCockpit.deviceId')));
+
+        await page.waitForFunction(() => localStorage.getItem('agentCockpit.deviceId'));
+        assert.deepEqual(await stored(), {id: ACCOUNT_DEVICE_ID, unique: false}, 'made on load, of the account');
+        assert.deepEqual(await page.evaluate(() => window.fingerprinted), ['MBugai']);
+
+        await page.click('#connectBrowser');
+        const dialog = page.locator('#bridgeDialog[open]');
+        const system = await page.evaluate(() => navigator.platform);
+        const detected = /win/i.test(system) ? 'windows' : /mac/i.test(system) ? 'macos' : 'linux';
+        assert.equal(await dialog.locator('[aria-pressed=true]').getAttribute('data-system'), detected);
+        for (const [name, command] of [['macOS', unix], ['Linux', unix], ['Windows', windows]]) {
+            await dialog.getByRole('button', {name}).click();
+            assert.equal(await dialog.getByRole('button', {name}).getAttribute('aria-pressed'), 'true');
+            assert.equal(await page.textContent('#bridgeCommand'), command(ACCOUNT_DEVICE_ID), name);
+        }
+        assert.equal(await page.textContent('#bridgeDeviceIdValue'), ACCOUNT_DEVICE_ID);
+        await dialog.getByRole('button', {name: 'Copy'}).click();
+        await dialog.getByRole('button', {name: 'Copied'}).waitFor();
+        assert.deepEqual(await page.evaluate(() => window.copied), [windows(ACCOUNT_DEVICE_ID)]);
+
+        // the box at the left, its text right after it on the same line
+        const unique = dialog.getByLabel('Unique device id');
+        const [box, text] = await page.locator('.bridge-unique-device-id').evaluate(label => {
+            const range = document.createRange();
+            range.selectNodeContents(label.lastChild);
+            return [label.querySelector('input').getBoundingClientRect(), range.getBoundingClientRect()]
+                .map(({left, right, top, bottom, width}) => ({left, right, top, bottom, width}));
+        });
+        assert.ok(box.width < 30, JSON.stringify(box));
+        assert.ok(text.left > box.right && text.left - box.right < 16 && text.top < box.bottom, JSON.stringify(text));
+
+        assert.equal(await unique.isChecked(), false);
+        await unique.check();
+        await page.locator('#bridgeDeviceIdValue').getByText(UNIQUE_DEVICE_ID).waitFor();
+        const [account, salt] = await page.evaluate(() => window.fingerprinted);
+        assert.equal(account, 'MBugai');
+        assert.match(salt, /^[0-9a-f-]{36}$/);
+        assert.equal(await page.textContent('#bridgeCommand'), windows(UNIQUE_DEVICE_ID));
+        assert.deepEqual(await stored(), {id: UNIQUE_DEVICE_ID, unique: true});
+
+        await unique.uncheck();
+        await page.locator('#bridgeDeviceIdValue').getByText(ACCOUNT_DEVICE_ID).waitFor();
+        assert.equal(await page.textContent('#bridgeCommand'), windows(ACCOUNT_DEVICE_ID));
+        assert.deepEqual(await stored(), {id: ACCOUNT_DEVICE_ID, unique: false});
+    });
+
+test('every device_id an agent asks for is filled in with the device id the cockpit makes', async t => {
+    const requestSchema = Buffer.from(JSON.stringify({type: 'object', properties: {items: {type: 'array', minItems: 1,
+        prefixItems: [{type: 'object', required: ['type', 'name', 'value'], properties: {type: {const: 'STRING'},
+            name: {const: 'device_id'}, value: {type: 'string', minLength: 1}}}]}}})).toString('base64');
+    const {page, started} = await cockpitPage(t, [{agent: 'JOB_SEARCH', harnessProvider: 'CLAUDE_CODE',
+        description: 'Searches jobs in your browser.', requestSchema}]);
+    const deviceId = page.locator('#requestFields textarea');
+    const open = async () => {
+        await page.click('#newSession');
+        await page.selectOption('#agent', 'JOB_SEARCH');
+    };
+
+    await page.waitForFunction(() => localStorage.getItem('agentCockpit.deviceId'));
+    await open();
+    assert.equal(await deviceId.inputValue(), ACCOUNT_DEVICE_ID, 'without opening the dialog: the account\'s');
+    await page.click('#submitStart');
+    await page.locator('#startDialog').waitFor({state: 'hidden'});
+    assert.equal(started.at(-1).agentContext.items[0].value, ACCOUNT_DEVICE_ID);
+
+    await page.click('#connectBrowser');
+    await page.getByLabel('Unique device id').check();
+    await page.locator('#bridgeDeviceIdValue').getByText(UNIQUE_DEVICE_ID).waitFor();
+    await page.click('#bridgeDialog header .close');
+    await open();
+    assert.equal(await deviceId.inputValue(), UNIQUE_DEVICE_ID, 'this browser\'s own');
+});

@@ -199,6 +199,21 @@ time, code, small, #infoSession, #listStatus { color: #afc0d2; font-size: .79rem
 dialog { width: min(540px, 94vw); max-height: 90dvh; padding: 24px; color: inherit; background: #17263b; border: 1px solid #486383; border-radius: 18px; }
 #startDialog { width: min(640px, 94vw); }
 #infoDialog { width: min(740px, 94vw); }
+.header-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+/* beside Start agent session: as tall, but an outline in the page's teal, a secondary action */
+.connect-browser-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; margin: 0; padding: 11px 18px; border: 1px solid #3f9e93; border-radius: 11px; background: #11293a; color: #c6f1ea; font-size: .875rem; font-weight: 700; box-shadow: 0 6px 16px #06112650; cursor: pointer; }
+.connect-browser-button:hover { background: #163a4b; border-color: #5cc2b4; }
+.connect-browser-button:active { transform: translateY(1px); }
+.connect-browser-button:focus-visible { outline: 2px solid #5cc2b4; outline-offset: 2px; }
+.connect-browser-icon { width: 18px; height: 18px; fill: none; stroke: #5cc2b4; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#bridgeDialog { width: min(680px, 94vw); }
+#bridgeDialog .context-tools { justify-content: space-between; margin: 14px 0 8px; }
+.bridge-command { margin: 0; padding: 12px; overflow-x: auto; white-space: pre-wrap; word-break: break-all; background: #0f1b2b; border: 1px solid #36506f; border-radius: 10px; }
+.bridge-steps { margin: 14px 0 0; padding-left: 20px; color: #afc0d2; line-height: 1.5; }
+dialog .bridge-unique-device-id { display: flex; align-items: center; justify-content: flex-start; gap: 8px; margin-top: 12px; }
+/* a checkbox, not one of the dialog's full-width text inputs */
+dialog .bridge-unique-device-id input { display: inline-block; flex: none; width: auto; margin: 0; padding: 0; }
+.bridge-device-id { margin: 8px 0 0; color: #afc0d2; word-break: break-all; }
 #startDialog[open], #infoDialog[open] { display: flex; flex-direction: column; overflow: clip; }
 #infoDialog > :not(#infoBody) { flex-shrink: 0; }
 #infoBody { min-height: 0; overflow: auto; overscroll-behavior: contain; }
@@ -321,7 +336,7 @@ footer { justify-content: flex-end; margin-top: 20px; }
 p:empty { display: none; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 14px; border-radius: 10px; background: #101c2d; }
 @media (max-width: 480px) {
-    #newSession { width: 100%; }
+    .header-actions, #newSession, #connectBrowser { width: 100%; }
 }
 @media (max-height: 520px) {
     #startDialog { max-height: calc(100dvh - 16px); padding: 12px; }

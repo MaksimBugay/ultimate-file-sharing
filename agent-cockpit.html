@@ -43,7 +43,13 @@
             <span class="brand-mark" aria-hidden="true"><svg class="transfer-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 15l3-6 4 6 3-5"/></svg></span>
             <div><h1>Agent cockpit</h1><span class="eyebrow" id="actor"></span></div>
         </div>
-        <button id="newSession" class="select-files-button"><span aria-hidden="true">＋</span> Start agent session</button>
+        <div class="header-actions">
+            <button id="connectBrowser" class="connect-browser-button" aria-haspopup="dialog" aria-controls="bridgeDialog">
+                <svg class="connect-browser-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 8.5h18M8 14.5h7m-2.5-2.5 2.5 2.5-2.5 2.5"/></svg>
+                Connect browser
+            </button>
+            <button id="newSession" class="select-files-button"><span aria-hidden="true">＋</span> Start agent session</button>
+        </div>
     </header>
     <section aria-labelledby="sessionsHeading">
         <div class="sessions-heading"><h2 id="sessionsHeading">Sessions</h2><span id="count"></span></div>
@@ -272,6 +278,31 @@
     <p id="abortWarning">The agent is stopped, together with the sessions it called. This can't be undone.</p>
     <p role="status" id="abortStatus"></p>
     <footer><button type="button" class="secondary close" autofocus>Cancel</button><button type="button" id="confirmAbort" class="danger-button">Abort session</button></footer>
+</dialog>
+<dialog id="bridgeDialog" aria-labelledby="bridgeTitle" aria-describedby="bridgeIntro">
+    <header><h2 id="bridgeTitle">Connect your browser</h2><button class="close" aria-label="Close">×</button></header>
+    <p id="bridgeIntro">Lets agents use the Chrome on your computer. Run this in a terminal there: it downloads the
+        bridge from the orchestrator, checks it and runs it until Ctrl+C.</p>
+    <div class="context-tools">
+        <div class="context-modes" role="group" aria-label="System">
+            <button type="button" class="secondary" data-system="macos" aria-pressed="false">macOS</button>
+            <button type="button" class="secondary" data-system="linux" aria-pressed="false">Linux</button>
+            <button type="button" class="secondary" data-system="windows" aria-pressed="false">Windows</button>
+        </div>
+        <button type="button" class="secondary" id="copyBridgeCommand">Copy</button>
+    </div>
+    <pre class="bridge-command"><code id="bridgeCommand"></code></pre>
+    <label class="bridge-unique-device-id"><input type="checkbox" id="bridgeUniqueDeviceId"> Unique device id</label>
+    <p class="bridge-device-id" id="bridgeDeviceId" hidden>Device id <code id="bridgeDeviceIdValue"></code>: this
+        cockpit gives it to the bridge and fills it in where an agent asks for <code>device_id</code>. Without Unique
+        device id it is your account's, the same in every browser; with it, this browser's own.</p>
+    <p role="status" id="bridgeStatus"></p>
+    <ol class="bridge-steps">
+        <li>If Chrome's remote debugging is off, allow it in the <code>chrome://inspect</code> tab the bridge opens, then
+            confirm Chrome's prompt when the bridge connects.</li>
+        <li>Wait for <code>bridge is ready</code>. Agents name your browser by the device id above, which the bridge
+            prints first.</li>
+    </ol>
 </dialog>
 <dialog id="infoDialog" aria-labelledby="infoTitle">
     <header><h2 id="infoTitle"></h2><button class="close" aria-label="Close">×</button></header>

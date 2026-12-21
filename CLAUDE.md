@@ -87,6 +87,12 @@ Other: `html/` header/footer/popup fragments, `privacy/`, `manual/` (user docs +
 - The backend manages session membership. Logs use the parent session ID. The Q&A dialog
   uses the active stage ID and copies answers to the parent logs. A plain `channelId` link
   does not enable session controls.
+- **Connect browser** builds agent-browser-bridge's launch command from `BACKEND_BASE_URL` and
+  `ACTOR_ACCOUNT_ID` (`/agent-cockpit/browser-bridge/launch.sh` or `.ps1` on the orchestrator), with the device id
+  the cockpit makes with the bridge's own fingerprint calculation, imported from the orchestrator
+  (`/agent-cockpit/browser-bridge/fingerprint.js`) and passed as `--device-id` / `-DeviceId`: of the account (made on
+  load when there is none), or with **Unique device id** of the account and a random value. `localStorage`
+  (`agentCockpit.deviceId`) keeps `{id, unique}`, filled into every `STRING` request field named `device_id`.
 - Every 10 seconds the cockpit sends the expanded logs the active stage and
   `waitingForExpert` status. Standalone logs check delivered messages on the same cadence.
   Embedded logs fall back to that check after two refresh intervals without a valid status.
