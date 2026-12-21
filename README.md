@@ -8,10 +8,15 @@ Open `agent-cockpit.html` with the Comagents backend running on `localhost:8088`
 ### Connect browser
 
 **Connect browser** shows the command that runs agent-browser-bridge on your computer, for macOS, Linux or Windows,
-with the cockpit's orchestrator and account filled in: it downloads the bridge from the orchestrator, checks it and
-runs it in the terminal. The cockpit makes the bridge's device id with the bridge's own fingerprint calculation and
-gives it to the bridge in the command: your account's, the same in every browser, or with **Unique device id** this
-browser's own. It is kept in this browser and filled into every `device_id` an agent asks for.
+with the cockpit's orchestrator, account, organization's Pushca API key and a secret of this browser filled in: it
+downloads the bridge from the orchestrator, checks it and runs it in the terminal (**Unique device id**: a new device
+id on every start). The bridge tells the cockpit its device
+id and state over Pushca, signed with that secret, so the cockpit takes it from your bridge only: the light on
+**Connect browser** turns amber while the bridge runs without its browser; once it is ready, the dialog closes by
+itself and **Close browser bridge** takes its place, which stops the bridge (a signed command). Silent for three
+heartbeats (90 seconds), the bridge counts as gone: Connect browser is back and its device id forgotten. An
+agent that uses your browser asks for `browser_bridge_device_id`: the cockpit fills it in itself with the ready bridge's
+device id (masked and read-only; the eye shows it), and the agent can't start while the bridge isn't ready.
 
 ### Explore an agent
 

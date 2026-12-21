@@ -87,12 +87,24 @@ Other: `html/` header/footer/popup fragments, `privacy/`, `manual/` (user docs +
 - The backend manages session membership. Logs use the parent session ID. The Q&A dialog
   uses the active stage ID and copies answers to the parent logs. A plain `channelId` link
   does not enable session controls.
+- `cockpit-connection.js` is the page's one Pushca connection (PushcaClient is one per page): the account's
+  `CHAT_ROOM` client, signed in with the organization's Pushca API key (`PUSHCA_API_KEY`, also passed to the bridge as
+  `--pushca-api-key`), opened on load and reconnected with backoff. The flow tracker joins its log channels over it
+  (`whenOpen`, `onClose`); plain messages to the account reach `onMessage` listeners.
 - **Connect browser** builds agent-browser-bridge's launch command from `BACKEND_BASE_URL` and
-  `ACTOR_ACCOUNT_ID` (`/agent-cockpit/browser-bridge/launch.sh` or `.ps1` on the orchestrator), with the device id
-  the cockpit makes with the bridge's own fingerprint calculation, imported from the orchestrator
-  (`/agent-cockpit/browser-bridge/fingerprint.js`) and passed as `--device-id` / `-DeviceId`: of the account (made on
-  load when there is none), or with **Unique device id** of the account and a random value. `localStorage`
-  (`agentCockpit.deviceId`) keeps `{id, unique}`, filled into every `STRING` request field named `device_id`.
+  `ACTOR_ACCOUNT_ID` (`/agent-cockpit/browser-bridge/launch.sh` or `.ps1` on the orchestrator), with `--udid` /
+  `-Udid` when **Unique device id** is ticked (`localStorage` `agentCockpit.uniqueDeviceId`). The bridge's health
+  message (`{"type": "agent-browser-bridge-health", "deviceId", "ready", "sentAt", "signature"}`, every 30 s while
+  connected) counts only when its signature, HMAC-SHA256 of `type|deviceId|ready|sentAt` keyed with the secret the
+  cockpit made (`localStorage` `agentCockpit.healthSecret`, passed as `--health-secret` / `-HealthSecret`), matches
+  and `sentAt` is within 75 s; it sets its light (ready, running, or off after 90 s, three heartbeats, of silence,
+  which also forgets the device id) and its device id (`agentCockpit.deviceId`). Once ready, the Connect browser
+  dialog closes and **Close browser bridge** replaces the button: it sends the bridge
+  `{"type": "agent-browser-bridge-close", "deviceId", "sentAt", "signature"}` (HMAC of `type|deviceId|sentAt`) through
+  `CockpitConnection.send` and forgets the bridge at once. A `STRING` request field
+  named exactly `browser_bridge_device_id` is the cockpit's: masked, read-only (an eye shows it) and filled with that
+  device id while the bridge is ready; the start is refused otherwise, and any such context item, Raw JSON included,
+  gets the bridge's device id.
 - Every 10 seconds the cockpit sends the expanded logs the active stage and
   `waitingForExpert` status. Standalone logs check delivered messages on the same cadence.
   Embedded logs fall back to that check after two refresh intervals without a valid status.

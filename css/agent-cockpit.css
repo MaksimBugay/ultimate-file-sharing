@@ -206,6 +206,13 @@ dialog { width: min(540px, 94vw); max-height: 90dvh; padding: 24px; color: inher
 .connect-browser-button:active { transform: translateY(1px); }
 .connect-browser-button:focus-visible { outline: 2px solid #5cc2b4; outline-offset: 2px; }
 .connect-browser-icon { width: 18px; height: 18px; fill: none; stroke: #5cc2b4; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+/* in its place while the bridge is ready: a power switch in the page's coral, a stop */
+.close-bridge-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; margin: 0; padding: 11px 18px; border: 1px solid #b5655d; border-radius: 11px; background: #2b1a22; color: #f6d2cc; font-size: .875rem; font-weight: 700; box-shadow: 0 6px 16px #06112650; cursor: pointer; }
+.close-bridge-button[hidden], .connect-browser-button[hidden] { display: none; }
+.close-bridge-button:hover { background: #3a2029; border-color: #e0857a; }
+.close-bridge-button:active { transform: translateY(1px); }
+.close-bridge-button:focus-visible { outline: 2px solid #e0857a; outline-offset: 2px; }
+.close-bridge-icon { width: 18px; height: 18px; fill: none; stroke: #ff8f80; stroke-width: 2; stroke-linecap: round; }
 #bridgeDialog { width: min(680px, 94vw); }
 #bridgeDialog .context-tools { justify-content: space-between; margin: 14px 0 8px; }
 .bridge-command { margin: 0; padding: 12px; overflow-x: auto; white-space: pre-wrap; word-break: break-all; background: #0f1b2b; border: 1px solid #36506f; border-radius: 10px; }
@@ -214,6 +221,16 @@ dialog .bridge-unique-device-id { display: flex; align-items: center; justify-co
 /* a checkbox, not one of the dialog's full-width text inputs */
 dialog .bridge-unique-device-id input { display: inline-block; flex: none; width: auto; margin: 0; padding: 0; }
 .bridge-device-id { margin: 8px 0 0; color: #afc0d2; word-break: break-all; }
+.bridge-state { margin: 10px 0 0; font-weight: 600; }
+/* the bridge's device id in a request: masked and read-only, with an eye that shows it */
+.request-field label:has(.bridge-device-id-input) { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 0 8px; }
+.request-field label:has(.bridge-device-id-input) > :not(input, button) { grid-column: 1 / -1; }
+.reveal-device-id { padding: 9px 11px; }
+
+/* the bridge's state, on Connect browser: ready, running without its browser, or not heard from */
+.bridge-light { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #5b6b80; }
+.bridge-light[data-state=ready] { background: #3ddc84; box-shadow: 0 0 8px #3ddc84aa; }
+.bridge-light[data-state=running] { background: #e0a030; }
 #startDialog[open], #infoDialog[open] { display: flex; flex-direction: column; overflow: clip; }
 #infoDialog > :not(#infoBody) { flex-shrink: 0; }
 #infoBody { min-height: 0; overflow: auto; overscroll-behavior: contain; }
@@ -336,7 +353,7 @@ footer { justify-content: flex-end; margin-top: 20px; }
 p:empty { display: none; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 14px; border-radius: 10px; background: #101c2d; }
 @media (max-width: 480px) {
-    .header-actions, #newSession, #connectBrowser { width: 100%; }
+    .header-actions, #newSession, #connectBrowser, #closeBridge { width: 100%; }
 }
 @media (max-height: 520px) {
     #startDialog { max-height: calc(100dvh - 16px); padding: 12px; }

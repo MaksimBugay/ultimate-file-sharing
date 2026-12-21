@@ -2,6 +2,7 @@
 // The browser uses local fixtures for all API responses.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const {createHmac} = require('node:crypto');
 const {pathToFileURL} = require('node:url');
 const {chromium} = require('playwright-core');
 
@@ -22,6 +23,29 @@ const agents = [
     ...['FEATURE_DEVELOPER', 'MERGE_REQUEST_REVIEW', 'REVIEW_COMMENTS_FIXSTOR'].map(agent =>
         ({agent, harnessProvider: 'CLAUDE_CODE', description: 'About ' + agent}))
 ];
+
+// Pushca as the cockpit's connection sees it: open-connection answers, the WebSocket opens, and send() pushes a plain
+// message, as Pushca relays one to the account, to the page
+async function fakePushca(page) {
+    const sockets = [];
+    const signIns = [];
+    await page.route('https://secure.fileshare.ovh/pushca/open-connection', route => {
+        signIns.push(route.request().postDataJSON());
+        return route.fulfill({
+            json: {browserAdvertisedUrl: 'wss://example.invalid/'},
+            headers: {'Access-Control-Allow-Origin': '*'}
+        });
+    });
+    // what the page sends over it: its commands, as id@@COMMAND@@{json}
+    const frames = [];
+    await page.routeWebSocket('wss://example.invalid/', socket => {
+        socket.onMessage(frame => frames.push(String(frame)));
+        sockets.push(socket);
+    });
+    return {send: text => sockets.at(-1).send(text), signIns, frames};
+}
+
+const PUSHCA_API_KEY = 'Y2hhbm5lbFRlc3QtYmYzNGMwNzI6eTVKY3oyb2xlblhyQVlPbFZHamRKQXZ3Y29UV1ZaTVc=';
 
 async function checkGeometry(graph) {
     const issues = await graph.evaluate(element => {
@@ -59,6 +83,7 @@ test('stage info keeps the parent graph, focus, scroll position and selected age
             headers: {'Access-Control-Allow-Origin': '*'}
         });
     });
+    await fakePushca(page);
     await page.goto(pathToFileURL(require.resolve('../../agent-cockpit.html')).href);
     await page.click('#newSession');
     await page.selectOption('#agent', 'NESTED_SCENARIO');
@@ -127,14 +152,11 @@ async function trackerPage(t, catalog = agents) {
         json: route.request().url().endsWith('/agents') ? {agents: catalog} : {agentSessions},
         headers: {'Access-Control-Allow-Origin': '*'}
     }));
-    await page.route('https://secure.fileshare.ovh/pushca/open-connection', route => route.fulfill({
-        json: {browserAdvertisedUrl: 'wss://example.invalid/'},
-        headers: {'Access-Control-Allow-Origin': '*'}
-    }));
     await page.route('http://localhost:8088/agent-response/session0', route => route.fulfill({
         json: {agentContext: {items: [{type: 'STRING', name: 'verdict', value: 'APPROVED'}]}},
         headers: {'Access-Control-Allow-Origin': '*'}
     }));
+    await fakePushca(page);
     await page.goto(pathToFileURL(require.resolve('../../agent-cockpit.html')).href);
     await page.evaluate(() => {
         const channelId = 'comagents_agent_session_logs_session0';
@@ -145,8 +167,17 @@ async function trackerPage(t, catalog = agents) {
             if (deviceId) log.sender.deviceId = deviceId;
             PushcaClient.onChannelMessageHandler(log);
         };
-        PushcaClient.openWebSocket = open => open();
-        PushcaClient.stopWebSocket = () => { window.stopped = true; };
+        // the tracker closes its log channel, not the cockpit's connection
+        const open = PushcaChannel.open;
+        PushcaChannel.open = (...args) => {
+            const room = open(...args);
+            const close = room.close.bind(room);
+            room.close = () => {
+                window.stopped = true;
+                close();
+            };
+            return room;
+        };
         PushcaClient.getChannels = async () => ({channels: [{channel: {id: channelId}}]});
         PushcaClient.getChannelHistory = async () => ({messages: [message('feature_developer', 1, 'init: model')]});
         window.advance = () => {
@@ -297,6 +328,7 @@ test('empty catalogs retry and never clear the last usable agent picker or sessi
             headers: {'Access-Control-Allow-Origin': '*'}
         });
     });
+    await fakePushca(page);
     await page.goto(pathToFileURL(require.resolve('../../agent-cockpit.html')).href);
     await page.click('#newSession');
     await page.getByText(/No agents available/).waitFor();
@@ -330,13 +362,11 @@ test('empty catalogs retry and never clear the last usable agent picker or sessi
     assert.equal(await page.locator('#agent option').count(), 2);
 });
 
-// the cockpit with a catalog of agents and no sessions; POST /start answers with a new session, and the orchestrator's
-// fingerprint.js records what it is given and answers with a fixed device id: one for the account alone, another for
-// the account and a random value
-const ACCOUNT_DEVICE_ID = 'a'.repeat(64);
-const UNIQUE_DEVICE_ID = 'f'.repeat(64);
+// the cockpit with a catalog of agents and no sessions; POST /start answers with a new session; tell() is the local
+// browser bridge's health message to the account, signed as the bridge signs it: with the cockpit's secret, or another
+const BRIDGE_DEVICE_ID = 'b'.repeat(64);
 
-async function cockpitPage(t, catalog) {
+async function cockpitPage(t, catalog, {clock = false} = {}) {
     const browser = await chromium.launch({channel: 'chrome'});
     t.after(() => browser.close());
     const page = await browser.newPage();
@@ -344,16 +374,10 @@ async function cockpitPage(t, catalog) {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     t.after(() => assert.deepEqual(errors, []));
+    if (clock) await page.clock.install();
     const started = [];
     await page.route('http://localhost:8088/**', route => {
         const url = route.request().url();
-        if (url.endsWith('/fingerprint.js')) {
-            return route.fulfill({contentType: 'text/javascript', headers: {'Access-Control-Allow-Origin': '*'},
-                body: `export async function fingerprint(...parts) {
-                    window.fingerprinted = parts;
-                    return parts.length === 1 ? '${ACCOUNT_DEVICE_ID}' : '${UNIQUE_DEVICE_ID}';
-                }`});
-        }
         if (url.endsWith('/start')) started.push(route.request().postDataJSON());
         return route.fulfill({
             json: url.endsWith('/agents') ? {agents: catalog}
@@ -361,91 +385,155 @@ async function cockpitPage(t, catalog) {
             headers: {'Access-Control-Allow-Origin': '*'}
         });
     });
+    const pushca = await fakePushca(page);
     await page.goto(pathToFileURL(require.resolve('../../agent-cockpit.html')).href);
-    return {page, started};
+    await page.waitForFunction(() => CockpitConnection.isOpen());
+    const secret = () => page.evaluate(() => localStorage.getItem('agentCockpit.healthSecret'));
+    const tell = async (ready, {deviceId = BRIDGE_DEVICE_ID, signedWith, sentAt} = {}) => {
+        const key = signedWith ?? await secret();
+        const time = sentAt ?? await page.evaluate(() => Date.now());
+        const signature = createHmac('sha256', key)
+            .update(`agent-browser-bridge-health|${deviceId}|${ready}|${time}`).digest('hex');
+        pushca.send(JSON.stringify({type: 'agent-browser-bridge-health', deviceId, ready, sentAt: time, signature}));
+    };
+    return {page, started, tell, secret, signIns: pushca.signIns, frames: pushca.frames};
 }
 
-test('the connect browser dialog gives the launch command of each system with the device id, ready to copy',
-    async t => {
-        const {page} = await cockpitPage(t, agents);
-        await page.evaluate(() => {
-            window.copied = [];
-            Object.defineProperty(navigator, 'clipboard', {value: {writeText: async text => window.copied.push(text)}});
-        });
-        const unix = id => "curl -fsSL 'http://localhost:8088/agent-cockpit/browser-bridge/launch.sh' | sh -s -- "
-            + `--orchestrator-url 'http://localhost:8088' --owner 'MBugai' --device-id '${id}'`;
-        const windows = id => "& ([scriptblock]::Create((irm 'http://localhost:8088/agent-cockpit/browser-bridge/"
-            + "launch.ps1'))) -OrchestratorUrl 'http://localhost:8088' -Owner 'MBugai' " + `-DeviceId '${id}'`;
-        const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('agentCockpit.deviceId')));
-
-        await page.waitForFunction(() => localStorage.getItem('agentCockpit.deviceId'));
-        assert.deepEqual(await stored(), {id: ACCOUNT_DEVICE_ID, unique: false}, 'made on load, of the account');
-        assert.deepEqual(await page.evaluate(() => window.fingerprinted), ['MBugai']);
-
-        await page.click('#connectBrowser');
-        const dialog = page.locator('#bridgeDialog[open]');
-        const system = await page.evaluate(() => navigator.platform);
-        const detected = /win/i.test(system) ? 'windows' : /mac/i.test(system) ? 'macos' : 'linux';
-        assert.equal(await dialog.locator('[aria-pressed=true]').getAttribute('data-system'), detected);
-        for (const [name, command] of [['macOS', unix], ['Linux', unix], ['Windows', windows]]) {
-            await dialog.getByRole('button', {name}).click();
-            assert.equal(await dialog.getByRole('button', {name}).getAttribute('aria-pressed'), 'true');
-            assert.equal(await page.textContent('#bridgeCommand'), command(ACCOUNT_DEVICE_ID), name);
-        }
-        assert.equal(await page.textContent('#bridgeDeviceIdValue'), ACCOUNT_DEVICE_ID);
-        await dialog.getByRole('button', {name: 'Copy'}).click();
-        await dialog.getByRole('button', {name: 'Copied'}).waitFor();
-        assert.deepEqual(await page.evaluate(() => window.copied), [windows(ACCOUNT_DEVICE_ID)]);
-
-        // the box at the left, its text right after it on the same line
-        const unique = dialog.getByLabel('Unique device id');
-        const [box, text] = await page.locator('.bridge-unique-device-id').evaluate(label => {
-            const range = document.createRange();
-            range.selectNodeContents(label.lastChild);
-            return [label.querySelector('input').getBoundingClientRect(), range.getBoundingClientRect()]
-                .map(({left, right, top, bottom, width}) => ({left, right, top, bottom, width}));
-        });
-        assert.ok(box.width < 30, JSON.stringify(box));
-        assert.ok(text.left > box.right && text.left - box.right < 16 && text.top < box.bottom, JSON.stringify(text));
-
-        assert.equal(await unique.isChecked(), false);
-        await unique.check();
-        await page.locator('#bridgeDeviceIdValue').getByText(UNIQUE_DEVICE_ID).waitFor();
-        const [account, salt] = await page.evaluate(() => window.fingerprinted);
-        assert.equal(account, 'MBugai');
-        assert.match(salt, /^[0-9a-f-]{36}$/);
-        assert.equal(await page.textContent('#bridgeCommand'), windows(UNIQUE_DEVICE_ID));
-        assert.deepEqual(await stored(), {id: UNIQUE_DEVICE_ID, unique: true});
-
-        await unique.uncheck();
-        await page.locator('#bridgeDeviceIdValue').getByText(ACCOUNT_DEVICE_ID).waitFor();
-        assert.equal(await page.textContent('#bridgeCommand'), windows(ACCOUNT_DEVICE_ID));
-        assert.deepEqual(await stored(), {id: ACCOUNT_DEVICE_ID, unique: false});
+test('the connect browser dialog gives the launch command of each system, ready to copy', async t => {
+    const {page, signIns, secret} = await cockpitPage(t, agents);
+    assert.equal(signIns[0].apiKey, PUSHCA_API_KEY, 'the cockpit signs in to Pushca with the API key');
+    assert.equal(signIns[0].client.accountId, 'MBugai');
+    await page.evaluate(() => {
+        window.copied = [];
+        Object.defineProperty(navigator, 'clipboard', {value: {writeText: async text => window.copied.push(text)}});
     });
-
-test('every device_id an agent asks for is filled in with the device id the cockpit makes', async t => {
-    const requestSchema = Buffer.from(JSON.stringify({type: 'object', properties: {items: {type: 'array', minItems: 1,
-        prefixItems: [{type: 'object', required: ['type', 'name', 'value'], properties: {type: {const: 'STRING'},
-            name: {const: 'device_id'}, value: {type: 'string', minLength: 1}}}]}}})).toString('base64');
-    const {page, started} = await cockpitPage(t, [{agent: 'JOB_SEARCH', harnessProvider: 'CLAUDE_CODE',
-        description: 'Searches jobs in your browser.', requestSchema}]);
-    const deviceId = page.locator('#requestFields textarea');
-    const open = async () => {
-        await page.click('#newSession');
-        await page.selectOption('#agent', 'JOB_SEARCH');
-    };
-
-    await page.waitForFunction(() => localStorage.getItem('agentCockpit.deviceId'));
-    await open();
-    assert.equal(await deviceId.inputValue(), ACCOUNT_DEVICE_ID, 'without opening the dialog: the account\'s');
-    await page.click('#submitStart');
-    await page.locator('#startDialog').waitFor({state: 'hidden'});
-    assert.equal(started.at(-1).agentContext.items[0].value, ACCOUNT_DEVICE_ID);
+    const healthSecret = await secret();
+    assert.match(healthSecret, /^[A-Za-z0-9_-]{43}$/, 'made on first load: 32 random bytes');
+    const unix = "curl -fsSL 'http://localhost:8088/agent-cockpit/browser-bridge/launch.sh' | sh -s -- "
+        + `--orchestrator-url 'http://localhost:8088' --owner 'MBugai' --pushca-api-key '${PUSHCA_API_KEY}' `
+        + `--health-secret '${healthSecret}'`;
+    const windows = "& ([scriptblock]::Create((irm 'http://localhost:8088/agent-cockpit/browser-bridge/launch.ps1'))) "
+        + `-OrchestratorUrl 'http://localhost:8088' -Owner 'MBugai' -PushcaApiKey '${PUSHCA_API_KEY}' `
+        + `-HealthSecret '${healthSecret}'`;
 
     await page.click('#connectBrowser');
-    await page.getByLabel('Unique device id').check();
-    await page.locator('#bridgeDeviceIdValue').getByText(UNIQUE_DEVICE_ID).waitFor();
+    const dialog = page.locator('#bridgeDialog[open]');
+    const system = await page.evaluate(() => navigator.platform);
+    const detected = /win/i.test(system) ? 'windows' : /mac/i.test(system) ? 'macos' : 'linux';
+    assert.equal(await dialog.locator('[aria-pressed=true]').getAttribute('data-system'), detected);
+    for (const [name, command] of [['macOS', unix], ['Linux', unix], ['Windows', windows]]) {
+        await dialog.getByRole('button', {name}).click();
+        assert.equal(await dialog.getByRole('button', {name}).getAttribute('aria-pressed'), 'true');
+        assert.equal(await page.textContent('#bridgeCommand'), command, name);
+    }
+    await dialog.getByRole('button', {name: 'Copy'}).click();
+    await dialog.getByRole('button', {name: 'Copied'}).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.copied), [windows]);
+
+    // the box at the left, its text right after it on the same line
+    const unique = dialog.getByLabel(/Unique device id/);
+    const [box, text] = await page.locator('.bridge-unique-device-id').evaluate(label => {
+        const range = document.createRange();
+        range.selectNodeContents(label.lastChild);
+        return [label.querySelector('input').getBoundingClientRect(), range.getBoundingClientRect()]
+            .map(({left, right, top, bottom, width}) => ({left, right, top, bottom, width}));
+    });
+    assert.ok(box.width < 30, JSON.stringify(box));
+    assert.ok(text.left > box.right && text.left - box.right < 16 && text.top < box.bottom, JSON.stringify(text));
+
+    await unique.check();
+    assert.equal(await page.textContent('#bridgeCommand'), windows + ' -Udid');
+    await dialog.getByRole('button', {name: 'macOS'}).click();
+    assert.equal(await page.textContent('#bridgeCommand'), unix + ' --udid');
     await page.click('#bridgeDialog header .close');
-    await open();
-    assert.equal(await deviceId.inputValue(), UNIQUE_DEVICE_ID, 'this browser\'s own');
+    await page.click('#connectBrowser');
+    assert.equal(await unique.isChecked(), true, 'kept in this browser');
+    await unique.uncheck();
+    assert.equal(await page.textContent('#bridgeCommand'), unix);
 });
+
+test('a ready bridge closes the dialog, puts Close browser bridge in place, and lets an agent using the browser start',
+    async t => {
+        const requestSchema = Buffer.from(JSON.stringify({type: 'object', properties: {items: {type: 'array',
+            minItems: 1, prefixItems: [{type: 'object', required: ['type', 'name', 'value'], properties: {
+                type: {const: 'STRING'}, name: {const: 'browser_bridge_device_id'}, value: {type: 'string', minLength: 1,
+                    description: 'the device id of the person\'s local browser bridge'}}}]}}}))
+            .toString('base64');
+        const {page, tell, started, secret, frames} = await cockpitPage(t, [{agent: 'JOB_SEARCH',
+            harnessProvider: 'CLAUDE_CODE', description: 'Searches jobs in your browser.', requestSchema}], {clock: true});
+        const light = page.locator('#bridgeLight');
+        const connect = page.locator('#connectBrowser');
+        const close = page.locator('#closeBridge');
+        const deviceId = page.locator('#requestFields input.bridge-device-id-input');
+        const storedId = () => page.evaluate(() => localStorage.getItem('agentCockpit.deviceId'));
+
+        await page.click('#newSession');
+        await page.selectOption('#agent', 'JOB_SEARCH');
+        assert.equal(await light.getAttribute('data-state'), 'off');
+        assert.equal(await deviceId.getAttribute('type'), 'password', 'masked');
+        assert.equal(await deviceId.evaluate(input => input.readOnly), true);
+        assert.equal(await deviceId.inputValue(), '', 'no ready bridge');
+        assert.ok(await page.locator('#requestFields .request-field-hint').isHidden(), 'nothing to explain');
+        await page.click('#submitStart');
+        assert.match(await page.textContent('#contextError'), /connect it first/);
+        assert.equal(started.length, 0, 'it can\'t start');
+        await page.click('#startDialog header .close');
+
+        // signed with another secret, or sent long ago: not the bridge's
+        await tell(true, {signedWith: 'another secret'});
+        await tell(true, {sentAt: await page.evaluate(() => Date.now()) - 100_000});
+        await page.waitForTimeout(300);
+        assert.equal(await light.getAttribute('data-state'), 'off');
+
+        await connect.click();
+        await tell(false);
+        await page.locator('#bridgeLight[data-state=running]').waitFor();
+        assert.ok(await page.locator('#bridgeDialog[open]').isVisible(), 'running, but its browser isn\'t connected');
+        await tell(true);
+        await page.locator('#bridgeDialog').waitFor({state: 'hidden'});
+        assert.ok(await connect.isHidden());
+        assert.ok(await close.isVisible());
+        assert.equal(await storedId(), BRIDGE_DEVICE_ID);
+
+        await page.click('#newSession');
+        await page.selectOption('#agent', 'JOB_SEARCH');
+        assert.equal(await deviceId.inputValue(), BRIDGE_DEVICE_ID);
+        await page.getByRole('button', {name: 'Show the device id'}).click();
+        assert.equal(await deviceId.getAttribute('type'), 'text');
+        // whatever Raw JSON says, the bridge's id goes
+        await page.click('#useContextJson');
+        await page.fill('#context', JSON.stringify({items: [{type: 'STRING', name: 'browser_bridge_device_id',
+            value: 'typed'}]}));
+        await page.click('#submitStart');
+        await page.locator('#startDialog').waitFor({state: 'hidden'});
+        assert.equal(started.at(-1).agentContext.items[0].value, BRIDGE_DEVICE_ID);
+
+        // Close browser bridge: the bridge gets its command, signed with the secret; the cockpit forgets it at once
+        await close.click();
+        await connect.waitFor();
+        assert.equal(await storedId(), null);
+        const sent = frames.map(frame => frame.split('@@')).find(([, command]) => command === 'SEND_MESSAGE');
+        const {filter, message} = JSON.parse(sent[2]);
+        assert.deepEqual([filter.accountId, filter.deviceId, filter.applicationId],
+            ['agent-browser-bridge@comagents.com', BRIDGE_DEVICE_ID, 'AGENT_LOCAL_BROWSER_BRIDGE']);
+        const command = JSON.parse(message);
+        assert.equal(command.type, 'agent-browser-bridge-close');
+        assert.equal(command.signature, createHmac('sha256', await secret())
+            .update(`agent-browser-bridge-close|${BRIDGE_DEVICE_ID}|${command.sentAt}`).digest('hex'));
+
+        // heard again, then silent for three heartbeats: gone, its device id forgotten, and the agent can't start
+        await tell(true);
+        await close.waitFor();
+        await page.clock.fastForward(80_000);
+        assert.ok(await close.isVisible(), 'two heartbeats missed are no outage yet');
+        await page.clock.fastForward(20_000);
+        await connect.waitFor();
+        assert.equal(await storedId(), null);
+        await page.click('#newSession');
+        await page.selectOption('#agent', 'JOB_SEARCH');
+        await page.click('#useContextBuilder');
+        assert.equal(await deviceId.inputValue(), '');
+        await page.click('#submitStart');
+        assert.match(await page.textContent('#contextError'), /connect it first/);
+        assert.equal(started.length, 1);
+    });

@@ -2,13 +2,28 @@
     'use strict';
     const BACKEND_BASE_URL = 'http://localhost:8088';
     const ACTOR_ACCOUNT_ID = 'MBugai';
+    // the organization's Pushca API key: the cockpit's connection and the local browser bridge's use it
+    const PUSHCA_API_KEY = 'Y2hhbm5lbFRlc3QtYmYzNGMwNzI6eTVKY3oyb2xlblhyQVlPbFZHamRKQXZ3Y29UV1ZaTVc=';
     const REFRESH_MS = 10000;
     const CHAT_ORIGIN = 'https://secure.fileshare.ovh';
-    // the context item an agent that uses the person's browser is asked for: their bridge's device id
-    const DEVICE_ID_FIELD = 'device_id';
-    // the bridge's device id this cockpit makes and gives it, kept in this browser as {id, unique}: of the account, or
-    // unique to this browser (Unique device id)
+    // the context item an agent that uses the person's browser is asked for: their bridge's device id, which the
+    // cockpit fills in itself, from the bridge while it is ready; without a ready bridge such an agent can't start
+    const BRIDGE_DEVICE_ID_FIELD = 'browser_bridge_device_id';
+    // the device id the local browser bridge told this cockpit last, and whether its command asks for a new one on
+    // every start (Unique device id), kept in this browser
     const DEVICE_ID_STORAGE_KEY = 'agentCockpit.deviceId';
+    const UNIQUE_DEVICE_ID_STORAGE_KEY = 'agentCockpit.uniqueDeviceId';
+    // the secret this cockpit gives the bridge, kept in this browser: the bridge signs its health with it
+    const HEALTH_SECRET_STORAGE_KEY = 'agentCockpit.healthSecret';
+    // the bridge's health message, every 30 s while it is connected: silent for three of them, it is taken for gone and
+    // its device id forgotten; and one sent over 75 s ago (or ahead) isn't taken, nor is the cockpit's close command
+    const BRIDGE_HEALTH_TYPE = 'agent-browser-bridge-health';
+    const BRIDGE_CLOSE_TYPE = 'agent-browser-bridge-close';
+    const BRIDGE_SILENCE_MS = 3 * 30000;
+    const BRIDGE_MESSAGE_ACCEPTED_MS = 75000;
+    // where the cockpit's close command goes: the bridge on the device it told
+    const BRIDGE_ACCOUNT_ID = 'agent-browser-bridge@comagents.com';
+    const BRIDGE_APPLICATION_ID = 'AGENT_LOCAL_BROWSER_BRIDGE';
     const PROVIDER_NAMES = new Map([['CLAUDE_CODE', 'Anthropic'], ['CODEX', 'OpenAI'], ['COMAGENTS', 'Comagents']]);
     // a session in one of these can't be aborted any more
     const ENDED_STATES = new Set(['DONE', 'KILLED']);
@@ -39,6 +54,8 @@
     // and the primary repository controls of the request fields that are repositories, by field index
     let primaryRequestField = -1;
     let requestPrimaryActions = new Map();
+    // the bridge device id input of the selected agent's request; null when it asks for none
+    let bridgeDeviceIdInput = null;
     const contextTypes = new Map([
         ['STRING', {name: 'Name', value: 'Text', placeholder: 'Instructions or information for the agent'}],
         ['FILE', {name: 'File name', value: 'Download URL or stored file name', placeholder: 'requirements.md'}],
@@ -229,7 +246,7 @@
             if (details?.harnessProvider !== 'COMAGENTS') return;
             row.tracker = AgentFlow.open(byId('flowDialog'), row.session, details, {
                 ...scenarioUI, renderLogResponse, showResponse: () => showInfo(row.session, true)
-            }, ACTOR_ACCOUNT_ID);
+            });
             byId('flowDialog').addEventListener('close', () => {
                 row.tracker.close();
                 row.tracker = null;
@@ -446,7 +463,9 @@
     }
 
     // the local browser bridge: the command that downloads and runs it, from this cockpit's orchestrator and for its
-    // account, on each system, with the device id this cockpit gives it
+    // account, on each system (with Unique device id, a new device id on every start), with the secret it signs its
+    // health with; and its health, which it tells this account over Pushca, taken only signed with that secret: its
+    // device id, kept and filled in where an agent asks for browser_bridge_device_id, and its state
     const bridgeDialog = byId('bridgeDialog');
     const bridgeSystemButtons = bridgeDialog.querySelectorAll('[data-system]');
     const uniqueDeviceIdBox = byId('bridgeUniqueDeviceId');
@@ -454,73 +473,136 @@
     const powerShellQuote = text => `'${text.replaceAll("'", "''")}'`;
     const bridgeScripts = BACKEND_BASE_URL + '/agent-cockpit/browser-bridge';
     let bridgeSystem = 'macos';
+    // the bridge's last health message, and when it came
+    let bridgeHealth = null;
 
-    function bridgeCommand(system, deviceId) {
+    function bridgeCommand(system, unique) {
         if (system === 'windows') {
             return `& ([scriptblock]::Create((irm ${powerShellQuote(bridgeScripts + '/launch.ps1')}))) `
-                + `-OrchestratorUrl ${powerShellQuote(BACKEND_BASE_URL)} -Owner ${powerShellQuote(ACTOR_ACCOUNT_ID)}`
-                + (deviceId ? ` -DeviceId ${powerShellQuote(deviceId)}` : '');
+                + `-OrchestratorUrl ${powerShellQuote(BACKEND_BASE_URL)} -Owner ${powerShellQuote(ACTOR_ACCOUNT_ID)} `
+                + `-PushcaApiKey ${powerShellQuote(PUSHCA_API_KEY)} -HealthSecret ${powerShellQuote(healthSecret)}`
+                + (unique ? ' -Udid' : '');
         }
         return `curl -fsSL ${shellQuote(bridgeScripts + '/launch.sh')} | sh -s -- --orchestrator-url `
-            + `${shellQuote(BACKEND_BASE_URL)} --owner ${shellQuote(ACTOR_ACCOUNT_ID)}`
-            + (deviceId ? ` --device-id ${shellQuote(deviceId)}` : '');
+            + `${shellQuote(BACKEND_BASE_URL)} --owner ${shellQuote(ACTOR_ACCOUNT_ID)} `
+            + `--pushca-api-key ${shellQuote(PUSHCA_API_KEY)} --health-secret ${shellQuote(healthSecret)}`
+            + (unique ? ' --udid' : '');
     }
 
     function showBridgeCommand(system) {
         bridgeSystem = system;
-        const deviceId = readDeviceId();
+        const deviceId = stored(DEVICE_ID_STORAGE_KEY);
         for (const button of bridgeSystemButtons) button.setAttribute('aria-pressed', button.dataset.system === system);
-        uniqueDeviceIdBox.checked = deviceId?.unique === true;
-        byId('bridgeCommand').textContent = bridgeCommand(system, deviceId?.id ?? null);
+        uniqueDeviceIdBox.checked = stored(UNIQUE_DEVICE_ID_STORAGE_KEY) === 'true';
+        byId('bridgeCommand').textContent = bridgeCommand(system, uniqueDeviceIdBox.checked);
         byId('bridgeDeviceId').hidden = deviceId === null;
-        byId('bridgeDeviceIdValue').textContent = deviceId?.id ?? '';
+        byId('bridgeDeviceIdValue').textContent = deviceId ?? '';
     }
 
-    // {id, unique}, or null while none is made yet
-    function readDeviceId() {
+    function stored(key) {
         try {
-            const stored = JSON.parse(localStorage.getItem(DEVICE_ID_STORAGE_KEY));
-            return typeof stored?.id === 'string' && stored.id ? {id: stored.id, unique: stored.unique === true} : null;
+            return localStorage.getItem(key);
         } catch {
             return null;
         }
     }
 
-    function storeDeviceId(deviceId) {
+    function store(key, value) {
         try {
-            localStorage.setItem(DEVICE_ID_STORAGE_KEY, JSON.stringify(deviceId));
+            localStorage.setItem(key, value);
         } catch {
-            // no storage here: it is made again next time
+            // no storage here: nothing is kept, a new health secret is made on every load (so a bridge launched with the
+            // last one isn't recognized), and the device id is typed in, and Unique device id ticked, every time
         }
     }
 
-    // the bridge's device id, made with its own fingerprint calculation, from the orchestrator: of this cockpit's
-    // account, the same in every browser, or unique, with a random value too, this browser's
-    async function makeDeviceId(unique) {
-        const {fingerprint} = await import(bridgeScripts + '/fingerprint.js');
-        const parts = unique ? [ACTOR_ACCOUNT_ID, crypto.randomUUID()] : [ACTOR_ACCOUNT_ID];
-        storeDeviceId({id: await fingerprint(...parts), unique});
+    // ready, running (its browser not connected) or off (nothing heard for a while)
+    function bridgeState() {
+        if (!bridgeHealth || Date.now() - bridgeHealth.at > BRIDGE_SILENCE_MS) return 'off';
+        return bridgeHealth.ready ? 'ready' : 'running';
     }
 
-    // in the open dialog: the device id made anew, or why it couldn't be, and the command with it
-    async function remakeDeviceId(unique) {
-        byId('bridgeStatus').textContent = '';
+    function showBridgeState() {
+        const state = bridgeState();
+        if (state === 'off' && bridgeHealth !== null) forgetBridge();
+        // a ready bridge can be closed; any other, connected
+        byId('connectBrowser').hidden = state === 'ready';
+        byId('closeBridge').hidden = state !== 'ready';
+        const light = byId('bridgeLight');
+        light.dataset.state = state;
+        light.title = {ready: 'Browser connected: the bridge is ready',
+            running: 'The bridge runs, but its browser isn\'t connected', off: 'No bridge heard from'}[state];
+        byId('bridgeState').textContent = light.title;
+        if (bridgeDeviceIdInput !== null) showBridgeDeviceId(bridgeDeviceIdInput);
+    }
+
+    // made once, when this browser has none yet
+    function newHealthSecret() {
+        const bytes = crypto.getRandomValues(new Uint8Array(32));
+        const secret = btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+        store(HEALTH_SECRET_STORAGE_KEY, secret);
+        return secret;
+    }
+
+    // as the bridge signs its health (type|deviceId|ready|sentAt) and checks the cockpit's commands (type|deviceId|sentAt):
+    // HMAC-SHA256, as hex, of the parts joined with |, keyed with the secret
+    async function signed(...parts) {
+        const encoder = new TextEncoder();
+        const key = await crypto.subtle.importKey('raw', encoder.encode(healthSecret), {name: 'HMAC', hash: 'SHA-256'},
+            false, ['sign']);
+        const signature = await crypto.subtle.sign('HMAC', key, encoder.encode(parts.join('|')));
+        return [...new Uint8Array(signature)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+    }
+
+    // a health message of the bridge: signed with this cockpit's secret, and recent
+    async function isBridgeHealth(message) {
+        return message?.type === BRIDGE_HEALTH_TYPE && typeof message.deviceId === 'string' && message.deviceId !== ''
+            && typeof message.ready === 'boolean' && Number.isFinite(message.sentAt)
+            && Math.abs(Date.now() - message.sentAt) <= BRIDGE_MESSAGE_ACCEPTED_MS
+            && message.signature === await signed(BRIDGE_HEALTH_TYPE, message.deviceId, message.ready, message.sentAt);
+    }
+
+    // gone, closed or silent: its device id isn't filled in any more, and Connect browser is back
+    function forgetBridge() {
+        bridgeHealth = null;
         try {
-            await makeDeviceId(unique);
-        } catch (error) {
-            byId('bridgeStatus').textContent = 'Could not make a device id. ' + error.message;
+            localStorage.removeItem(DEVICE_ID_STORAGE_KEY);
+        } catch {
+            // nothing kept here
         }
-        showBridgeCommand(bridgeSystem);
     }
 
-    uniqueDeviceIdBox.addEventListener('change', () => remakeDeviceId(uniqueDeviceIdBox.checked));
-
-    // the account's device id, unless one is made already: filled in from then on
-    if (readDeviceId() === null) {
-        makeDeviceId(false).catch(() => {
-            // the orchestrator can't be reached now: made when the dialog is opened, or on the next visit
-        });
+    // the cockpit's command to close the bridge, signed with its secret, to the bridge's device; forgotten at once
+    async function closeBridge() {
+        const deviceId = stored(DEVICE_ID_STORAGE_KEY);
+        if (deviceId !== null) {
+            const sentAt = Date.now();
+            CockpitConnection.send(new ClientFilter('comagents-realm', BRIDGE_ACCOUNT_ID, deviceId, BRIDGE_APPLICATION_ID),
+                JSON.stringify({type: BRIDGE_CLOSE_TYPE, deviceId, sentAt,
+                    signature: await signed(BRIDGE_CLOSE_TYPE, deviceId, sentAt)}));
+        }
+        forgetBridge();
+        showBridgeState();
     }
+
+    const healthSecret = stored(HEALTH_SECRET_STORAGE_KEY) ?? newHealthSecret();
+    CockpitConnection.onMessage(async text => {
+        let message;
+        try {
+            message = JSON.parse(text);
+        } catch {
+            return;
+        }
+        if (!await isBridgeHealth(message)) return;
+        bridgeHealth = {ready: message.ready, at: Date.now()};
+        store(DEVICE_ID_STORAGE_KEY, message.deviceId);
+        showBridgeState();
+        // connected: the instructions are done with
+        if (bridgeDialog.open && message.ready) bridgeDialog.close();
+        else if (bridgeDialog.open) showBridgeCommand(bridgeSystem);
+    });
+    window.setInterval(showBridgeState, REFRESH_MS);
+    showBridgeState();
 
     function thisSystem() {
         const platform = navigator.userAgentData?.platform ?? navigator.platform ?? '';
@@ -531,15 +613,17 @@
     for (const button of bridgeSystemButtons) {
         button.addEventListener('click', () => showBridgeCommand(button.dataset.system));
     }
+    uniqueDeviceIdBox.addEventListener('change', () => {
+        store(UNIQUE_DEVICE_ID_STORAGE_KEY, String(uniqueDeviceIdBox.checked));
+        showBridgeCommand(bridgeSystem);
+    });
     byId('copyBridgeCommand').addEventListener('click', event => {
         void copyText(event.currentTarget, byId('bridgeCommand').textContent);
     });
+    byId('closeBridge').addEventListener('click', () => void closeBridge());
     byId('connectBrowser').addEventListener('click', () => {
-        byId('bridgeStatus').textContent = '';
         showBridgeCommand(thisSystem());
         bridgeDialog.showModal();
-        // none made on load: the orchestrator couldn't be reached then
-        if (readDeviceId() === null) void remakeDeviceId(false);
     });
 
     byId('newSession').addEventListener('click', () => {
@@ -662,6 +746,12 @@
             input = document.createElement('select');
             if (!part.required || field.optional) input.add(new Option('', ''));
             for (const option of part.options) input.add(new Option(option, option));
+        } else if (isBridgeDeviceIdField(field, part)) {
+            // filled in by the cockpit, never typed: masked
+            input = document.createElement('input');
+            input.type = 'password';
+            input.readOnly = true;
+            input.className = 'bridge-device-id-input';
         } else if (field.type === 'STRING' && part.key === 'value') {
             input = document.createElement('textarea');
             input.rows = 2;
@@ -678,6 +768,7 @@
         requestFields = readRequestFields(agentsByName.get(agentSelect.value)?.requestSchema);
         requestInputs = [];
         requestPrimaryActions = new Map();
+        bridgeDeviceIdInput = null;
         const nodes = [];
         for (const [index, field] of requestFields.entries()) {
             const inputs = {};
@@ -698,10 +789,7 @@
                 if (field.type === 'GITHUB_REPOSITORY' && part.key === 'value') {
                     nodes.push(createRequestPrimaryActions(index));
                 }
-                // the bridge's device id this cockpit gives it
-                if (field.type === 'STRING' && field.name === DEVICE_ID_FIELD && part.key === 'value' && !input.value) {
-                    input.value = readDeviceId()?.id ?? '';
-                }
+                if (isBridgeDeviceIdField(field, part)) bridgeDeviceIdInput = createBridgeDeviceIdField(node, input);
             }
             requestInputs.push(inputs);
         }
@@ -709,6 +797,53 @@
         byId('contextOptional').hidden = requestFields.some(field => !field.optional);
         primaryRequestField = contextItems.some(item => item.primary) ? -1 : requestRepositoryIndexes()[0] ?? -1;
         renderContextTable();
+    }
+
+    function isBridgeDeviceIdField(field, part) {
+        return field.type === 'STRING' && field.name === BRIDGE_DEVICE_ID_FIELD && part.key === 'value';
+    }
+
+    // the bridge device id field's eye, which shows its value
+    function createBridgeDeviceIdField(node, input) {
+        const reveal = document.createElement('button');
+        reveal.type = 'button';
+        reveal.className = 'secondary reveal-device-id';
+        reveal.textContent = '👁';
+        reveal.setAttribute('aria-label', 'Show the device id');
+        reveal.setAttribute('aria-pressed', 'false');
+        reveal.addEventListener('click', () => {
+            const shown = input.type === 'password';
+            input.type = shown ? 'text' : 'password';
+            reveal.setAttribute('aria-pressed', String(shown));
+        });
+        node.querySelector('label').append(reveal);
+        // the cockpit's own field: nothing to explain to the person
+        node.querySelector('.request-field-hint').hidden = true;
+        showBridgeDeviceId(input);
+        return input;
+    }
+
+    // the bridge's device id while it is ready; otherwise none, and the agent can't start
+    function showBridgeDeviceId(input) {
+        input.value = bridgeState() === 'ready' ? stored(DEVICE_ID_STORAGE_KEY) ?? '' : '';
+    }
+
+    // at a start: an agent asking for the bridge's device id starts only with a ready bridge (its request's field, before
+    // the builder checks it, or an item of the context)
+    function refusedWithoutReadyBridge(asked) {
+        if (!asked || bridgeState() === 'ready') return false;
+        contextError.textContent = 'This agent uses your browser: connect it first (Connect browser), and wait for its '
+            + 'light to turn green.';
+        return true;
+    }
+
+    // ...and gets the ready bridge's device id, whatever was typed
+    function withBridgeDeviceId(agentContext) {
+        const items = agentContext?.items?.filter(item => item.type === 'STRING' && item.name === BRIDGE_DEVICE_ID_FIELD)
+            ?? [];
+        if (refusedWithoutReadyBridge(items.length > 0)) return false;
+        for (const item of items) item.value = stored(DEVICE_ID_STORAGE_KEY);
+        return true;
     }
 
     // shown while there are several repositories: whether the field's repository is the primary one
@@ -1088,8 +1223,9 @@
             contextError.textContent = 'Save or cancel the current item before starting the session.';
             return;
         }
+        if (refusedWithoutReadyBridge(bridgeDeviceIdInput !== null)) return;
         const agentContext = rawMode ? readContextJson() : readBuilderContext();
-        if (agentContext === undefined) return;
+        if (agentContext === undefined || !withBridgeDeviceId(agentContext)) return;
         if (!rawMode && agentContext) {
             const repos = agentContext.items.filter(item => item.type === 'GITHUB_REPOSITORY');
             if (repos.length > 1 && repos.filter(item => item.primary).length !== 1) {
@@ -1135,6 +1271,7 @@
         });
     }
     startDialog.addEventListener('cancel', event => { if (starting) event.preventDefault(); });
+    CockpitConnection.start(ACTOR_ACCOUNT_ID, PUSHCA_API_KEY);
     new ResizeObserver(fitLogsToViewport).observe(sessionTable);
     void refresh();
     window.setInterval(refresh, REFRESH_MS);

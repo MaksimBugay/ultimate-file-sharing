@@ -141,82 +141,55 @@ const AgentFlow = (() => {
         return {add, snapshot, logs};
     }
 
-    // A read-only connection independent of the expandable chat iframe. Reopen
-    // the history cursor on reconnect so even a multi-page outage is recovered.
-    function subscribe(sessionId, account, accept, status) {
-        const controller = new AbortController();
-        const {signal} = controller;
-        let timer, channel, checkpoint, attempt = 0;
-        function disconnect() {
-            channel?.close();
-            channel = null;
-            PushcaClient.stopWebSocket();
-            // Drop socket callbacks that capture the room's full message history.
-            PushcaClient.ws = null;
-        }
+    // A read-only subscription over the cockpit's connection, independent of the expandable chat iframe. Reopen the
+    // history cursor on reconnect so even a multi-page outage is recovered.
+    function subscribe(sessionId, accept, status) {
+        let checkpoint, attempt = 0, timer = null, closed = false;
+        const room = PushcaChannel.open('comagents_agent_session_logs_' + sessionId, CockpitConnection.client(), {
+            onMessage: message => accept([message])
+        });
         function retry() {
-            if (signal.aborted || timer) return;
+            if (closed || timer) return;
             status('Reconnecting…');
-            timer = setTimeout(connect, Math.min(30000, 1000 * 2 ** attempt++));
-            disconnect();
+            timer = setTimeout(() => {
+                timer = null;
+                if (CockpitConnection.isOpen()) void sync();
+            }, Math.min(30000, 1000 * 2 ** attempt++));
         }
-        async function sync(room) {
+        async function sync() {
             try {
                 status('Loading history…');
                 await room.join({addMember: false});
-                if (room !== channel) return;
+                if (closed) return;
                 let page = await room.loadLatest();
                 const newest = page.at(-1)?.messageId;
-                while (room === channel) {
+                while (!closed) {
                     accept(page);
                     if (!room.hasOlder || (checkpoint && page.some(message => message.messageId === checkpoint))) break;
                     page = await room.loadOlder();
                 }
-                if (room === channel) {
+                if (!closed) {
                     // Only advance after a complete sync, including missed pages.
                     checkpoint = newest ?? checkpoint;
                     attempt = 0;
                     status('Live');
                 }
             } catch (error) {
-                if (room !== channel) return;
+                if (closed) return;
                 retry();
                 if (error.code === PushcaChannel.NOT_A_MEMBER) status('No log access · Retrying…');
             }
         }
-        async function connect() {
-            timer = null;
-            if (signal.aborted) return;
-            try {
-                const client = PushcaChannel.createMember('comagents-realm', account, 'CHAT_ROOM', PushcaChannel.Avatar.HUMAN_MANAGER);
-                const request = await fetch('https://secure.fileshare.ovh/pushca/open-connection', {
-                    method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({client, mobile: isMobile(), pusherInstanceId: null, apiKey: null})
-                });
-                if (!request.ok) return retry();
-                const {browserAdvertisedUrl, pusherInstanceId} = await request.json();
-                if (signal.aborted) return;
-                if (!browserAdvertisedUrl) return retry();
-                PushcaClient.wsUrl = browserAdvertisedUrl;
-                PushcaClient.pusherInstanceId = pusherInstanceId;
-                PushcaClient.ClientObj = client;
-                const room = PushcaChannel.open('comagents_agent_session_logs_' + sessionId, client, {
-                    onMessage: message => { if (room === channel) accept([message]); }
-                });
-                channel = room;
-                const disconnected = () => { if (room === channel) retry(); };
-                PushcaClient.openWebSocket(() => { if (room === channel) void sync(room); }, disconnected, disconnected);
-            } catch {
-                retry();
-            }
-        }
         status('Connecting…');
-        void connect();
+        // over the cockpit's connection: synced on every opening, the gap of an outage included
+        const stopSyncing = CockpitConnection.whenOpen(() => void sync());
+        const stopWatching = CockpitConnection.onClose(() => status('Reconnecting…'));
         return () => {
-            controller.abort();
+            closed = true;
             clearTimeout(timer);
-            disconnect();
+            stopSyncing();
+            stopWatching();
+            room.close();
         };
     }
 
@@ -299,7 +272,7 @@ const AgentFlow = (() => {
         return {show, update};
     }
 
-    function open(dialog, initial, details, ui, account) {
+    function open(dialog, initial, details, ui) {
         const find = selector => dialog.querySelector(selector);
         const map = find('.track-map');
         const list = find('.track-runs');
@@ -487,7 +460,7 @@ const AgentFlow = (() => {
         dialog.showModal();
         map.scrollTop = 0;
         paint();
-        const stop = subscribe(initial.sessionId, account, messages => {
+        const stop = subscribe(initial.sessionId, messages => {
             if (trace.add(messages)) schedulePaint();
         }, text => {
             connection.textContent = text === 'Live' ? 'Live · Session logs' : text;
