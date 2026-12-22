@@ -101,8 +101,18 @@
         return icon;
     }
 
+    // The orchestrator sends each agent as an object; the cockpit keys and shows agents by their name in upper case,
+    // as scenarios and session accounts name them.
+    function agentName(agent) {
+        return typeof agent?.name === 'string' ? agent.name.toUpperCase() : '';
+    }
+
+    function withAgentName(session) {
+        return {...session, agent: agentName(session.agent), subSessions: (session.subSessions ?? []).map(withAgentName)};
+    }
+
     const loadAgents = AgentMetadata.cachedLoader(async () => {
-        const {agents} = await request('/agent-cockpit/agents');
+        const agents = (await request('/agent-cockpit/agents'))?.agents?.map(details => ({...details, agent: agentName(details.agent)}));
         // An empty refresh must neither replace the last catalog nor renew its cache lifetime.
         if (!Array.isArray(agents) || !agents.length || agents.some(item => !item?.agent?.trim())) {
             throw new Error('No agents available.');
@@ -398,7 +408,7 @@
         try {
             const requestedAt = Date.now();
             const data = await request('/agent-cockpit/sessions');
-            renderSessions(data.agentSessions, requestedAt);
+            renderSessions(data.agentSessions.map(withAgentName), requestedAt);
         } catch (error) {
             byId('listStatus').textContent = 'Could not refresh sessions. ' + error.message;
         } finally {
