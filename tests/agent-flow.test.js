@@ -9,7 +9,7 @@ const stage = (stageNumber, agent, ...targets) => ({stageNumber, agent,
     routes: targets.map(n => ({stageNumber: n, unconditional: n === -1}))});
 const stages = [stage(0, 'DEVELOPER', 1), stage(1, 'REVIEW', 2), stage(2, 'FIX', 1)];
 const message = (sendTime, name, body, deviceId = name) => ({
-    messageId: 'm' + sendTime, sendTime, sender: {accountId: name + '@comagents.com', deviceId}, body
+    messageId: 'm' + sendTime, sendTime, sender: {accountId: name + '_-1234567@comagents.com', deviceId}, body
 });
 const final = (time, label, items = []) => message(time, 'agent-orchestrator',
     label + ' final response:\n' + JSON.stringify({items}));
@@ -68,6 +68,33 @@ test('only the orchestrator can finalize the selected scenario and a nested fina
     assert.equal(trace.snapshot(parent).final.text, 'Could not map stage');
 });
 
+test('a tool stage takes its state from the line the orchestrator posts when the tool ended', () => {
+    const publish = [stage(0, 'WEATHER', 1), stage(1, 'APPEND_TO_GLOBAL_FILE', 2), stage(2, 'PUBLISH_GLOBAL_FILE', -1)];
+    const id = 'e6a7d3d1-8d2d-40b7-9b8d-c3248c7a07a1';
+    const appended = outcome => {
+        const trace = createTrace({stages: publish}, parent);
+        trace.add([message(1, 'weather', 'done: success'),
+            message(2, 'agent-orchestrator', 'append_to_global_file ' + id + outcome)]);
+        return trace;
+    };
+    const trace = appended(' (a.md) done');
+    trace.add([message(3, 'agent-orchestrator', 'publish_global_file 48cdc5d2-64f5-4833-9c2a-ef50070351be (a.md) done'),
+        final(4, 'factory parent')]);
+    assert.deepEqual(trace.snapshot(parent).runs.map(r => [r.stage.stageNumber, r.state, r.next.target]),
+        [[0, 'done', 1], [1, 'done', 2], [2, 'done', -1]]);
+    for (const [outcome, state] of [[' done', 'done'], [' (a.md): append_to_global_file failed: 403', 'error'],
+        [" (a.md): The append_to_global_file agent's session was aborted by Maks.", 'stopped']]) {
+        assert.equal(appended(outcome).snapshot(parent).runs[1].state, state, outcome);
+    }
+});
+
+test('a session account is the agent name before the hash of the backend id, negative or not', () => {
+    const trace = createTrace({stages: [stage(0, 'AGENT_1', -1)]}, parent);
+    const from = (sendTime, accountId) => ({...message(sendTime, 'x', 'init: model', accountId), sender: {accountId, deviceId: accountId}});
+    trace.add([from(1, 'agent_1_42@comagents.com'), from(2, 'AGENT_1_-42@comagents.com'), from(3, 'agent_1_42@example.com')]);
+    assert.deepEqual(trace.snapshot(parent).runs.map(r => r.agent), ['AGENT_1', 'AGENT_1']);
+});
+
 test('abort and terminal status clear active badges even when the response log is missing', () => {
     const trace = createTrace({stages}, parent);
     trace.add([message(1, 'developer', 'init: model')]);
@@ -98,49 +125,56 @@ test('only a successful parent response marks an unambiguous exit', () => {
     assert.equal(ambiguous.snapshot(parent).runs[0].next, null);
 });
 
-test('subscription reads the parent room without adding members, replays pages and releases the socket', async () => {
-    let callbacks, disconnected, retry, closed = 0, stopped = 0;
-    const batches = [], states = [];
+test('subscription reads the parent room without adding members, replays pages and closes only its room', async () => {
+    let callbacks, opened, dropped, retry, closed = 0;
+    const batches = [], states = [], removed = [];
+    const client = {};
     const room = {
         join: async options => assert.equal(options.addMember, false),
-        loadLatest: async () => { room.hasOlder = true; return [2]; },
-        loadOlder: async () => { room.hasOlder = false; return [1]; },
+        loadLatest: async () => { room.hasOlder = true; return [{messageId: 2}]; },
+        loadOlder: async () => { room.hasOlder = false; return [{messageId: 1}]; },
         close: () => closed++
     };
     const context = vm.createContext({
-        AbortController, AbortSignal, isMobile: () => false, setTimeout: fn => { retry = fn; return 1; }, clearTimeout,
-        fetch: async () => ({ok: true, json: async () => ({browserAdvertisedUrl: 'wss://test'})}),
+        setTimeout: fn => { retry = fn; return 1; }, clearTimeout,
+        CockpitConnection: {
+            client: () => client,
+            isOpen: () => true,
+            whenOpen(listener) { opened = listener; listener(); return () => removed.push('open'); },
+            onClose(listener) { dropped = listener; return () => removed.push('close'); }
+        },
         PushcaChannel: {
-            Avatar: {HUMAN_MANAGER: 'human-manager'},
-            createMember: (...args) => {
-                assert.deepEqual(args, ['comagents-realm', 'manager', 'CHAT_ROOM', 'human-manager']);
-                return {};
-            },
+            NOT_A_MEMBER: 'NOT_A_MEMBER',
             open: (id, member, handlers) => {
                 assert.equal(id, 'comagents_agent_session_logs_parent');
+                assert.equal(member, client);
                 callbacks = handlers;
                 return room;
             }
-        },
-        PushcaClient: {
-            openWebSocket(open, error, close) { disconnected = close; open(); },
-            stopWebSocket() { stopped++; }
         }
     });
     const flow = vm.runInContext(fs.readFileSync(require.resolve('../js/agent-flow.js'), 'utf8') + '\nAgentFlow', context);
-    const stop = flow.subscribe('parent', 'manager', batch => batches.push(...batch), s => states.push(s));
+    const stop = flow.subscribe('parent', batch => batches.push(...batch.map(m => m.messageId)), s => states.push(s));
     await new Promise(setImmediate);
-    callbacks.onMessage(3);
+    callbacks.onMessage({messageId: 3});
     assert.deepEqual(batches, [2, 1, 3]);
-    disconnected();
+    assert.equal(states.at(-1), 'Live');
+    dropped();
     assert.equal(states.at(-1), 'Reconnecting…');
-    await retry();
+    opened();
     await new Promise(setImmediate);
     assert.equal(states.at(-1), 'Live');
-    assert.deepEqual(batches, [2, 1, 3, 2, 1]);
+    assert.deepEqual(batches, [2, 1, 3, 2], 'only up to the last message synced');
+    const load = room.loadLatest;
+    room.loadLatest = async () => { throw new Error('timeout'); };
+    opened();
+    await new Promise(setImmediate);
+    assert.equal(states.at(-1), 'Reconnecting…');
+    room.loadLatest = load;
+    retry();
+    await new Promise(setImmediate);
+    assert.equal(states.at(-1), 'Live');
     stop();
-    callbacks.onMessage(4);
-    assert.equal(batches.length, 5);
-    assert.equal(closed, 2);
-    assert.equal(stopped, 2);
+    assert.equal(closed, 1);
+    assert.deepEqual(removed, ['open', 'close']);
 });

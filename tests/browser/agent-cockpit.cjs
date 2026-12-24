@@ -8,7 +8,7 @@ const {chromium} = require('playwright-core');
 
 const present = 'EXISTS_AND_NOT_BLANK(agentResponseContext.pull_request_url.value)';
 const stage = (stageNumber, agent, target, predicate) => ({
-    stageNumber, agent, routes: [{stageNumber: target, predicate, contextMapper: '[agentResponseContext.result]'}]
+    stageNumber, agentOrTool: agent, routes: [{stageNumber: target, predicate, contextMapper: '[agentResponseContext.result]'}]
 });
 const scenario = stages => Buffer.from(JSON.stringify({stages})).toString('base64');
 const agents = [
@@ -23,6 +23,9 @@ const agents = [
     ...['FEATURE_DEVELOPER', 'MERGE_REQUEST_REVIEW', 'REVIEW_COMMENTS_FIXSTOR'].map(agent =>
         ({agent, harnessProvider: 'CLAUDE_CODE', description: 'About ' + agent}))
 ];
+
+// agents and sessions as the orchestrator sends them: the agent an object, its name in lower case
+const wire = items => items.map(item => ({...item, agent: {name: item.agent.toLowerCase()}}));
 
 // Pushca as the cockpit's connection sees it: open-connection answers, the WebSocket opens, and send() pushes a plain
 // message, as Pushca relays one to the account, to the page
@@ -79,7 +82,7 @@ test('stage info keeps the parent graph, focus, scroll position and selected age
         const catalog = route.request().url().endsWith('/agents');
         if (catalog) reads++;
         return route.fulfill({
-            json: catalog ? {agents} : {agentSessions: []},
+            json: catalog ? {agents: wire(agents)} : {agentSessions: []},
             headers: {'Access-Control-Allow-Origin': '*'}
         });
     });
@@ -149,7 +152,7 @@ async function trackerPage(t, catalog = agents) {
     const agentSessions = [catalog[0], agents[2]].map(({agent}, i) =>
         ({agent, sessionId: 'session' + i, state: 'RUNNING', createdAt: Date.now()}));
     await page.route('http://localhost:8088/**', route => route.fulfill({
-        json: route.request().url().endsWith('/agents') ? {agents: catalog} : {agentSessions},
+        json: route.request().url().endsWith('/agents') ? {agents: wire(catalog)} : {agentSessions: wire(agentSessions)},
         headers: {'Access-Control-Allow-Origin': '*'}
     }));
     await page.route('http://localhost:8088/agent-response/session0', route => route.fulfill({
@@ -161,7 +164,7 @@ async function trackerPage(t, catalog = agents) {
     await page.evaluate(() => {
         const channelId = 'comagents_agent_session_logs_session0';
         const message = (agent, time, body) => ({channelId, messageId: String(time), sendTime: time, body,
-            sender: {accountId: agent + '@comagents.com', deviceId: agent + '-id'}});
+            sender: {accountId: agent + '_-1234567@comagents.com', deviceId: agent + '-id'}});
         window.pushLog = (agent, time, body, deviceId) => {
             const log = message(agent, time, body);
             if (deviceId) log.sender.deviceId = deviceId;
@@ -277,6 +280,36 @@ test('a repeated stage keeps the selected visit open and reopens on the latest s
     assert.equal(await logs.locator('code').textContent(), 'review-2');
 });
 
+test('the stages of MCP tools light up from the orchestrator\'s lines, up to the end', async t => {
+    const catalog = [{agent: 'PUBLISH_WEATHER_FORECAST', harnessProvider: 'COMAGENTS', scenario: scenario([
+        stage(0, 'WEATHER_FORECAST', 1, 'EXISTS_AND_NOT_BLANK(agentResponseContext.forecast.value)'),
+        stage(1, 'APPEND_TO_GLOBAL_FILE', 2, 'EXISTS_AND_NOT_BLANK(agentResponseContext.file.value)'),
+        stage(2, 'PUBLISH_GLOBAL_FILE', -1, 'ALWAYS_TRUE')
+    ])}, ...agents];
+    const {page, dialog} = await trackerPage(t, catalog);
+    await page.evaluate(() => window.pushLog('weather_forecast', 2, 'tool: WebSearch'));
+    await dialog.locator('[data-stage="0"][data-phase=active]').waitFor();
+    assert.equal(await dialog.locator('[data-stage="1"]').getAttribute('data-phase'), 'pending');
+    await page.evaluate(() => {
+        window.pushLog('weather_forecast', 3, 'done: success, 12 turns');
+        window.pushLog('agent-orchestrator', 4,
+            'append_to_global_file e6a7d3d1-8d2d-40b7-9b8d-c3248c7a07a1 (Sevastopol_2026-12-25.md) done');
+    });
+    await dialog.locator('[data-stage="1"].passed[data-phase=done]').waitFor();
+    assert.equal(await dialog.locator('[data-stage="0"].passed').count(), 1);
+    await page.evaluate(() => {
+        window.pushLog('agent-orchestrator', 5,
+            'publish_global_file 48cdc5d2-64f5-4833-9c2a-ef50070351be (Sevastopol_2026-12-25.md) done');
+        window.pushLog('agent-orchestrator', 6, 'publish_weather_forecast session0 final response:\n'
+            + '{"items":[{"type":"GLOBAL_FILE","name":"link","value":"https://example.invalid/forecast"}]}');
+    });
+    await dialog.locator('[data-stage="2"].passed[data-phase=done]').waitFor();
+    await dialog.locator('button.flow-end:enabled').first().waitFor();
+    assert.match(await dialog.locator('.track-result').textContent(), /Done · Returned link/);
+    await dialog.locator('[data-stage="1"] .track-badge').click();
+    await page.locator('#stageLogs[open]').getByText(/^append_to_global_file .* done$/).waitFor();
+});
+
 test('parallel stage cards isolate concurrent logs on a narrow screen', async t => {
     const stages = ['BINANCE', 'COINBASE', 'KRAKEN'].map((name, i) => stage(i, name, -1, 'ALWAYS_TRUE'));
     const scenario = Buffer.from(JSON.stringify({executionStrategy: 'PARALLEL', stages})).toString('base64');
@@ -322,9 +355,9 @@ test('empty catalogs retry and never clear the last usable agent picker or sessi
         const isCatalog = route.request().url().endsWith('/agents');
         if (isCatalog) reads++;
         return route.fulfill({
-            json: isCatalog ? {agents: catalog} : {agentSessions: [
+            json: isCatalog ? {agents: wire(catalog)} : {agentSessions: wire([
                 {agent: 'SOFTWARE_FACTORY', sessionId: 'parent', state: 'RUNNING', createdAt: Date.now()}
-            ]},
+            ])},
             headers: {'Access-Control-Allow-Origin': '*'}
         });
     });
@@ -380,7 +413,7 @@ async function cockpitPage(t, catalog, {clock = false} = {}) {
         const url = route.request().url();
         if (url.endsWith('/start')) started.push(route.request().postDataJSON());
         return route.fulfill({
-            json: url.endsWith('/agents') ? {agents: catalog}
+            json: url.endsWith('/agents') ? {agents: wire(catalog)}
                 : url.endsWith('/start') ? {sessionId: 'session-' + started.length} : {agentSessions: []},
             headers: {'Access-Control-Allow-Origin': '*'}
         });

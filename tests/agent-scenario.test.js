@@ -5,20 +5,29 @@ const {readScenario, layout, normalizePredicate, formatCondition, render} = requ
 const conditionLabel = predicate => formatCondition(normalizePredicate(predicate));
 const encode = data => Buffer.from(JSON.stringify(data)).toString('base64');
 const read = stages => readScenario(encode({stages}));
-const stage = (stageNumber, ...routes) => ({stageNumber, agent: 'AGENT_' + stageNumber, routes});
+const stage = (stageNumber, ...routes) => ({stageNumber, agentOrTool: 'AGENT_' + stageNumber, routes});
 const route = (stageNumber, predicate = 'ALWAYS_TRUE') => ({stageNumber, predicate});
 const present = 'EXISTS_AND_NOT_BLANK(agentResponseContext.pull_request_url.value)';
 const changes = "EQUALS(agentResponseContext.verdict.value, 'CHANGES_REQUESTED')";
 
 test('parallel exchange agents start independently even when every route exits', () => {
     const stages = ['BINANCE', 'COINBASE', 'KRAKEN'].map((exchange, number) => ({
-        ...stage(number, route(-1)), agent: 'BITCOIN_EXCHANGE_RATE_' + exchange
+        ...stage(number, route(-1)), agentOrTool: 'BITCOIN_EXCHANGE_RATE_' + exchange
     }));
     const scenario = readScenario(encode({executionStrategy: 'PARALLEL', limitOfSubAgentSessions: 3, stages}));
     assert.equal(scenario.executionStrategy, 'PARALLEL');
     assert.equal(scenario.limit, 3);
-    assert.deepEqual(scenario.stages.map(s => s.agent), stages.map(s => s.agent));
+    assert.deepEqual(scenario.stages.map(s => s.agent), stages.map(s => s.agentOrTool));
     assert.throws(() => readScenario(encode({executionStrategy: 'SEQUENTIAL', stages})), /Unreachable/);
+});
+
+test('a stage names an agent or an MCP tool in either case, and needs one', () => {
+    const {stages} = read([{...stage(0, route(1)), agentOrTool: 'weather_forecast'},
+        {...stage(1, route(-1)), agentOrTool: 'APPEND_TO_GLOBAL_FILE'}]);
+    assert.deepEqual(stages.map(s => s.agent), ['WEATHER_FORECAST', 'APPEND_TO_GLOBAL_FILE']);
+    for (const agentOrTool of [undefined, ' ']) {
+        assert.throws(() => read([{...stage(0, route(-1)), agentOrTool}]), /Invalid stage/);
+    }
 });
 
 test('parallel stages retain definition order and request conditions while checking route targets', () => {

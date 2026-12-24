@@ -84,6 +84,10 @@ Other: `html/` header/footer/popup fragments, `privacy/`, `manual/` (user docs +
 - `agent-scenario.js` builds the graph for `COMAGENTS` agents. It normalizes text and typed
   conditions, follows routes in priority order and drops alternatives after an unconditional
   match. The cockpit supplies provider icons and opens a separate dialog for each nested agent.
+  A stage's `agentOrTool` names an agent or an MCP tool the orchestrator calls itself.
+- `agent-flow.js` follows a run in the parent session's log channel. Accounts there are
+  `<name>_<hash of the backend id>@comagents.com` (the hash may be negative); a tool's stage has no account of its
+  own, only the orchestrator's line `<tool> <session id> (<file>) done`, or `: <error>` instead of `done`.
 - The backend manages session membership. Logs use the parent session ID. The Q&A dialog
   uses the active stage ID and copies answers to the parent logs. A plain `channelId` link
   does not enable session controls.

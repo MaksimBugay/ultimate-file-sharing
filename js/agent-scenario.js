@@ -48,7 +48,9 @@ const AgentScenario = (() => {
     }
 
     function readScenario(encoded) {
-        const {stages, limitOfSubAgentSessions, executionStrategy} = decodeJson(encoded);
+        const {stages: definitions, limitOfSubAgentSessions, executionStrategy} = decodeJson(encoded);
+        // A stage names an agent or an MCP tool, in either case; the cockpit knows both by their name in upper case.
+        const stages = definitions?.map(({agentOrTool, ...stage}) => ({...stage, agent: agentOrTool?.toUpperCase()}));
         const limit = limitOfSubAgentSessions ?? DEFAULT_LIMIT;
         const byNumber = validateScenario(stages, limit);
         const effective = new Map(stages.map(stage =>

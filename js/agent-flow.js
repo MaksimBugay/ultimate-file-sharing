@@ -2,12 +2,20 @@
 // identifies a visit, including when a loop runs the same agent again.
 const AgentFlow = (() => {
     'use strict';
-    const ORCHESTRATOR = 'agent-orchestrator@comagents.com';
+    // <service or agent>_<hash of the backend id, may be negative>@comagents.com
+    const ACCOUNT = /^([\w-]+?)_-?\d+@comagents\.com$/;
+    const ORCHESTRATOR = 'agent-orchestrator';
+    // <tool> <session id> (<subject>) done, or : <why it failed>
+    const TOOL_CALL = /^(\w+) ([\da-f-]{36})(?: \([^)]*\))?(?: done|: ([\s\S]+))$/;
     const terminal = new Set(['DONE', 'KILLED', 'FAILED', 'TIMED_OUT']);
     const labels = {
         active: 'Active', done: 'Done', error: 'Error', stopped: 'Stopped',
         waiting: 'Expert needed', ended: 'Ended', pending: 'No logs'
     };
+
+    function failure(error) {
+        return {state: /session was aborted by /.test(error) ? 'stopped' : 'error', text: error.slice(0, 240)};
+    }
 
     function response(text) {
         if (!text.startsWith('{')) return null;
@@ -15,8 +23,7 @@ const AgentFlow = (() => {
             const {items} = JSON.parse(text);
             if (!Array.isArray(items)) return null;
             const error = items.find(item => item?.name === 'error_response');
-            if (error) return {state: /session was aborted by /.test(error.value) ? 'stopped' : 'error',
-                text: String(error.value).slice(0, 240)};
+            if (error) return failure(String(error.value));
             const names = items.map(item => item?.name).filter(Boolean);
             return {state: 'done', text: names.length ? 'Returned ' + names.join(', ').slice(0, 220) : 'Response received'};
         } catch {
@@ -30,10 +37,17 @@ const AgentFlow = (() => {
         const text = body.trim();
         if (!text) return null;
         if (typeof sender.accountId !== 'string') return null;
-        const account = sender.accountId.toLowerCase();
+        const account = ACCOUNT.exec(sender.accountId.toLowerCase())?.[1];
+        if (!account) return null;
         if (account === ORCHESTRATOR) {
             if (text.startsWith('agent session was aborted by ')) {
                 return {parent: true, state: 'stopped', time: sendTime, text: text.slice(0, 240)};
+            }
+            const call = TOOL_CALL.exec(text);
+            if (call) {
+                const [, tool, id, error] = call;
+                return {agent: tool.toUpperCase(), id, time: sendTime,
+                    ...(error ? failure(error) : {state: 'done', text: text.slice(0, 240)})};
             }
             const match = /^(\w+) (\S+) final response:\s*/.exec(text);
             if (!match) return null;
@@ -43,8 +57,7 @@ const AgentFlow = (() => {
             if (!result) return null;
             return {agent, id, parent: id === parent.sessionId && agent === parent.agent, time: sendTime, ...result};
         }
-        const agent = /^(\w+)@comagents\.com$/.exec(account)?.[1].toUpperCase();
-        if (!agent) return null;
+        const agent = account.toUpperCase();
         const result = response(text);
         const done = /^done: ([^,\s]+)/.exec(text);
         const state = done ? (done[1] === 'success' ? 'done' : 'error') : /^Question:\s*\S/.test(text) ? 'waiting' : 'active';

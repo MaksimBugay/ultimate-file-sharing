@@ -46,7 +46,8 @@ inspect an earlier run. The info icon still opens the agent description.
 
 The tracker matches agent accounts to stages and uses sender device IDs to
 distinguish repeat visits. Times reflect observed messages. A stage can be
-running before its first log appears. Yes/No markers are inferred when only
+running before its first log appears. A stage that runs an MCP tool shows its
+result once the tool has ended. Yes/No markers are inferred when only
 one route leads to the next observed stage.
 
 ### Session logs
