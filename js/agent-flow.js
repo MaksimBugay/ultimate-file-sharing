@@ -92,6 +92,14 @@ const AgentFlow = (() => {
         return {target, answers: answersOf(stage, stage.routes.indexOf(matches[0]))};
     }
 
+    // A condition's answers in all visits to its stage, as its arrows are lit: counted when there were several visits.
+    function tally(visits, testIndex) {
+        const answers = visits.map(run => run.next?.answers[testIndex]).filter(Boolean);
+        if (visits.length < 2) return answers[0] ?? '';
+        return ['Yes', 'No'].map(answer => [answer, answers.filter(given => given === answer).length])
+            .filter(([, count]) => count).map(([answer, count]) => answer + ' ' + count).join(' · ');
+    }
+
     function createTrace(scenario, parent) {
         const parallel = scenario.executionStrategy === 'PARALLEL';
         const visits = new Map();
@@ -432,10 +440,8 @@ const AgentFlow = (() => {
             const {final} = snapshot;
             runs = snapshot.runs;
             logs.update(runs);
-            const latest = new Map();
             let current;
             runs.forEach((run, i) => {
-                latest.set(run.stage?.stageNumber, run);
                 entry(run, i);
                 if (!current || run.time >= current.time) current = run;
             });
@@ -452,16 +458,17 @@ const AgentFlow = (() => {
                 button.title = button.disabled ? 'Waiting for the final response' : 'View final response';
             }
             for (const [number, card] of cards) {
-                const run = latest.get(number);
+                const visits = runs.filter(item => item.stage?.stageNumber === number);
+                const run = visits.at(-1);
                 card.dataset.phase = run?.state ?? 'pending';
                 card.classList.toggle('passed', run?.state === 'done' || (run?.state === 'ended' && !!run.next));
                 const badge = card.querySelector('.track-badge');
-                badge.disabled = !runs.some(item => item.id && item.stage?.stageNumber === number);
+                badge.disabled = !visits.some(item => item.id);
                 card.title = badge.disabled ? '' : 'View sub-session logs';
                 badge.textContent = labels[card.dataset.phase]
                     + (run?.attempt > 1 ? ' · Visit ' + run.attempt : '');
                 decisions.get(number)?.forEach((outcome, i) => {
-                    outcome.textContent = run?.next?.answers[i] ?? '';
+                    outcome.textContent = tally(visits, i);
                 });
             }
             const result = final?.state ?? (session.state === 'KILLED' ? 'stopped' :

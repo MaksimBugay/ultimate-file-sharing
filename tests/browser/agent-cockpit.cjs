@@ -593,11 +593,16 @@ test('only the conditions that held are lit when several lead to the same place'
         window.pushLog('agent-orchestrator', 30, 'three_cities session0 final response:\n{"items":[]}');
     });
     await dialog.locator('[data-stage="2"].passed[data-phase=done]').waitFor();
-    assert.deepEqual(await dialog.locator('.track-outcome').allTextContents(), ['No', 'No', 'Yes', 'Yes']);
+    assert.deepEqual(await dialog.locator('.track-outcome').allTextContents(), ['No 2', 'Yes 1 · No 1', 'Yes 1', 'Yes'],
+        'counted over the visits, as the arrows are lit');
     // aside: City 1 and City 2 lead back to stage 0, City 3 and the last one to the end when they don't hold
     const lit = await dialog.locator('.flow-across, .flow-loop').evaluateAll(edges =>
         edges.map(edge => edge.textContent + ' ' + edge.classList.contains('passed')));
     assert.deepEqual(lit, ['Yes false', 'Yes true', 'No false', 'No false']);
     assert.ok(await dialog.locator('.flow-arrow').evaluateAll(arrows => arrows.every(a => a.classList.contains('passed'))),
         'the way down to the end');
+    for (const width of [1220, 390, 320]) {
+        await page.setViewportSize({width, height: 840});
+        await checkGeometry(dialog.locator('.flow-graph'));
+    }
 });

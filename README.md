@@ -50,7 +50,8 @@ running before its first log appears. A stage that runs an MCP tool shows its
 result once the tool has ended. Yes/No markers and the lit path come from the
 orchestrator's log line after each stage, which names the route that held. In
 older logs without these lines they are inferred when only one route leads to
-the next observed stage.
+the next observed stage. For a repeated stage each marker counts the answers of
+all visits, e.g. `Yes 1 · No 2`, and every path taken stays lit.
 
 ### Session logs
 
