@@ -113,6 +113,25 @@ test('route priority is preserved and ambiguous transitions stay unmarked', () =
     assert.equal(runs[1].next, null);
 });
 
+test('the route the orchestrator posts is drawn where the next stage alone leaves it open', () => {
+    const looped = {stageNumber: 1, agent: 'DELAY', routes: [{stageNumber: 0}, {stageNumber: 0}, {stageNumber: -1}]};
+    const trace = createTrace({stages: [{...stage(0, 'FETCH', 1), routes: [{stageNumber: 1}, {stageNumber: 1}]}, looped]},
+        parent);
+    const call = (time, tool, id) => message(time, 'agent-orchestrator', tool + ' ' + id + ' done');
+    const route = (time, text, scenario = 'factory parent') =>
+        message(time, 'agent-orchestrator', scenario + ' stage ' + text);
+    const ids = [1, 2, 3, 4].map(n => 'e6a7d3d1-8d2d-40b7-9b8d-c3248c7a07a' + n);
+    // a route line may come before its stage's own line, and another scenario's says nothing about this one
+    trace.add([route(1, '0 (' + ids[0] + '): route 2 holds, to stage 1'), call(2, 'fetch', ids[0]),
+        call(3, 'delay', ids[1]), route(4, '1 (' + ids[1] + '): route 2 holds, to stage 0'),
+        call(5, 'fetch', ids[2]), route(6, '0 (' + ids[2] + '): route 1 holds, to stage 1', 'factory other'),
+        call(7, 'delay', ids[3]), route(8, '1 (' + ids[3] + '): no route holds, to the end')]);
+    assert.deepEqual(trace.snapshot(parent).runs.map(r => r.next), [
+        {target: 1, answers: ['No', 'Yes']}, {target: 0, answers: ['No', 'Yes']}, null,
+        {target: -1, answers: ['No', 'No', 'No']}
+    ]);
+});
+
 test('only a successful parent response marks an unambiguous exit', () => {
     const trace = createTrace({stages}, parent);
     trace.add([message(1, 'developer', 'done: success')]);

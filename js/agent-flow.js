@@ -7,6 +7,8 @@ const AgentFlow = (() => {
     const ORCHESTRATOR = 'agent-orchestrator';
     // <tool> <session id> (<subject>) done, or : <why it failed>
     const TOOL_CALL = /^(\w+) ([\da-f-]{36})(?: \([^)]*\))?(?: done|: ([\s\S]+))$/;
+    // <scenario agent> <its session id> stage <n> (<the stage's session id>): route <n, from 1> holds, to stage <n>
+    const ROUTE = /^\w+ (\S+) stage (\d+) \((\S+)\): (?:route (\d+)|no route) holds, to (?:stage (\d+)|the end)$/;
     const terminal = new Set(['DONE', 'KILLED', 'FAILED', 'TIMED_OUT']);
     const labels = {
         active: 'Active', done: 'Done', error: 'Error', stopped: 'Stopped',
@@ -49,6 +51,13 @@ const AgentFlow = (() => {
                 return {agent: tool.toUpperCase(), id, time: sendTime,
                     ...(error ? failure(error) : {state: 'done', text: text.slice(0, 240)})};
             }
+            const route = ROUTE.exec(text);
+            if (route) {
+                const [, scenarioId, stageNumber, id, held, target] = route;
+                if (scenarioId !== parent.sessionId) return null;
+                return {id, route: {stageNumber: Number(stageNumber), index: held ? Number(held) - 1 : null,
+                    target: target === undefined ? -1 : Number(target)}};
+            }
             const match = /^(\w+) (\S+) final response:\s*/.exec(text);
             if (!match) return null;
             const agent = match[1].toUpperCase();
@@ -64,27 +73,30 @@ const AgentFlow = (() => {
         return {agent, id: sender.deviceId, time: sendTime, state, text: text.slice(0, 240), ...result};
     }
 
-    // Infer only unambiguous routes between observed visits. Two alternatives
-    // may have the same destination but different context mappings.
+    // What each condition of the stage answered when the route at that index held; none held when null.
+    function answersOf(stage, index) {
+        const tested = index === null ? stage.routes : stage.routes.slice(0, index + 1);
+        return tested.flatMap((route, i) => route.unconditional ? [] : [i === index ? 'Yes' : 'No']);
+    }
+
+    // For a log without the orchestrator's route lines: infer only unambiguous routes between observed visits. Two
+    // alternatives may have the same destination but different context mappings.
     function transition(stage, target) {
         if (!stage || target === undefined) return null;
         const matches = stage.routes.filter(route => route.stageNumber === target);
         // Falling through the last condition also exits the scenario.
         if (target === -1 && !stage.routes.at(-1).unconditional) {
-            return matches.length ? null : {target, answers: stage.routes.map(() => 'No')};
+            return matches.length ? null : {target, answers: answersOf(stage, null)};
         }
         if (matches.length !== 1) return null;
-        const answers = [];
-        for (const route of stage.routes) {
-            if (!route.unconditional) answers.push(route === matches[0] ? 'Yes' : 'No');
-            if (route === matches[0]) break;
-        }
-        return {target, answers};
+        return {target, answers: answersOf(stage, stage.routes.indexOf(matches[0]))};
     }
 
     function createTrace(scenario, parent) {
         const parallel = scenario.executionStrategy === 'PARALLEL';
         const visits = new Map();
+        // by the stage's session id: the route the orchestrator says it took
+        const reportedRoutes = new Map();
         const seen = new Set();
         let final = null;
 
@@ -95,6 +107,11 @@ const AgentFlow = (() => {
                 seen.add(message.messageId);
                 const event = activity(message, parent);
                 if (!event) continue;
+                if (event.route) {
+                    reportedRoutes.set(event.id, event.route);
+                    changed = true;
+                    continue;
+                }
                 if (event.parent) {
                     if (!final || event.time >= final.time) final = event;
                     changed = true;
@@ -123,16 +140,17 @@ const AgentFlow = (() => {
             for (const visit of ordered) {
                 const {key, first, last, candidates, messages} = visit;
                 const previous = runs.at(-1);
-                let stage;
-                if (candidates.length === 1) stage = candidates[0];
-                else if (!parallel) {
+                const reported = reportedRoutes.get(last.id);
+                let stage = candidates.length === 1 ? candidates[0]
+                    : candidates.find(s => s.stageNumber === reported?.stageNumber);
+                if (!stage && !parallel) {
                     const possible = candidates.filter(s => previous
                         ? previous.stage?.routes.some(route => route.stageNumber === s.stageNumber)
                         : s.stageNumber === 0);
                     if (possible.length === 1) stage = possible[0];
                 }
                 const number = stage?.stageNumber;
-                if (previous && !parallel) previous.next = transition(previous.stage, number);
+                if (previous && !parallel) previous.next ??= transition(previous.stage, number);
                 const attempt = (counts.get(number) || 0) + 1;
                 counts.set(number, attempt);
                 let state = last.state;
@@ -141,10 +159,11 @@ const AgentFlow = (() => {
                     else if (!parallel && visit !== ordered.at(-1)) state = 'ended';
                     else if (session.waitingForExpert && last.id && session.activeSessionId === last.id) state = 'waiting';
                 }
-                runs.push({key, stage, attempt, first, count: messages.length, ...last, state});
+                runs.push({key, stage, attempt, first, count: messages.length, ...last, state,
+                    ...(stage && reported && {next: {target: reported.target, answers: answersOf(stage, reported.index)}})});
             }
             const last = runs.at(-1);
-            if (!parallel && last && final?.state === 'done') last.next = transition(last.stage, -1);
+            if (!parallel && last && final?.state === 'done') last.next ??= transition(last.stage, -1);
             return {runs, final};
         }
         function logs(key) {
@@ -422,8 +441,8 @@ const AgentFlow = (() => {
             });
             // Keep the entire observed path lit when a loop revisits a stage.
             for (const {element, edge} of connectors) {
-                const passed = runs.some(run => run.stage?.stageNumber === edge.from && run.next &&
-                    (edge.testIndex === undefined ? run.next.target === edge.target : edge.testIndex < run.next.answers.length));
+                const passed = runs.some(run => run.stage?.stageNumber === edge.from && run.next
+                    && (!edge.label || run.next.answers[edge.testIndex] === edge.label));
                 element.classList.toggle('passed', passed);
             }
             map.querySelector('.flow-parallel')?.classList.toggle('merged', final?.state === 'done');

@@ -77,7 +77,7 @@ const AgentScenario = (() => {
         return source + displayName(itemName) + (field === 'DESCRIPTION' ? ' description' : '');
     }
 
-    const operators = new Map([['Equals', '='], ['Greater', '>'], ['Less', '<']]);
+    const operators = new Map([['Equals', '='], ['Contains', 'contains'], ['Greater', '>'], ['Less', '<']]);
     const operatorTypes = new Map([...operators.keys()].map(type => [type.toUpperCase(), type]));
     function formatCondition(node, parent = '') {
         const type = node['@type'];
@@ -165,18 +165,21 @@ const AgentScenario = (() => {
             rows.push(row);
             return row;
         }
-        function connect(source, from, target, label, next) {
+        // An edge {from, target, label, testIndex} leaves the test at testIndex, its label being the answer that
+        // takes it; without a label it leaves the stage itself.
+        function connect(source, edge, next) {
+            const {target} = edge;
             if (target === next) {
-                add('arrow', {label, from, target});
+                add('arrow', edge);
             } else if (target === EXIT) {
-                add('arrow', {label, from, target});
+                add('arrow', edge);
                 add('end');
             } else if (stageRows.has(target) && stageRows.get(target) < source.line
                 && (!loops.length || loops.at(-1).end < stageRows.get(target))) {
-                loops.push({start: stageRows.get(target), end: source.line, label, from, target});
+                loops.push({start: stageRows.get(target), end: source.line, ...edge});
                 source.loop = target;
             } else {
-                add('arrow', {label, from, target});
+                add('arrow', edge);
                 add('jump', {target});
             }
         }
@@ -189,16 +192,16 @@ const AgentScenario = (() => {
             for (const [i, route] of stage.routes.entries()) {
                 const target = route.stageNumber;
                 if (route.unconditional) {
-                    connect(source, from, target, i ? 'No' : '', next);
+                    connect(source, {from, target, label: i ? 'No' : '', testIndex: i - 1}, next);
                     break;
                 }
-                add('arrow', {label: i ? 'No' : '', from, testIndex: i});
+                add('arrow', {label: i ? 'No' : '', from, testIndex: i - 1});
                 source = add('test', {route, from});
                 if (i < stage.routes.length - 1) {
-                    source.side = {label: 'Yes', target};
+                    source.side = {label: 'Yes', target, testIndex: i};
                 } else {
-                    source.side = {label: 'No', target: EXIT};
-                    connect(source, from, target, 'Yes', next);
+                    source.side = {label: 'No', target: EXIT, testIndex: i};
+                    connect(source, {from, target, label: 'Yes', testIndex: i}, next);
                 }
             }
         });

@@ -47,7 +47,7 @@ test('factory starts at zero, keeps implicit exits and returns to review without
     assert.deepEqual(stages.map(s => s.stageNumber), [0, 1, 2]);
     const {rows, loops} = layout(stages);
     assert.deepEqual(rows.filter(r => r.kind === 'test').map(r => r.side),
-        Array(3).fill({label: 'No', target: -1}));
+        Array(3).fill({label: 'No', target: -1, testIndex: 0}));
     assert.equal(loops.length, 1);
     assert.equal(rows[loops[0].start - 1].stage.stageNumber, 1);
     assert.equal(rows[loops[0].end - 1].route.stageNumber, 1);
@@ -69,7 +69,7 @@ test('tests run in order, with a self reference, a shared stage and a final fall
         stage(5, route(9)), stage(9, route(-1))]);
     const {rows} = layout(stages);
     assert.deepEqual(rows.filter(r => r.kind === 'test').map(r => r.side),
-        [{label: 'Yes', target: 0}, {label: 'Yes', target: 9}]);
+        [{label: 'Yes', target: 0, testIndex: 0}, {label: 'Yes', target: 9, testIndex: 1}]);
     assert.deepEqual(rows.filter(r => r.kind === 'arrow').map(r => r.label), ['', 'No', 'No', '', '']);
     assert.deepEqual(rows.filter(r => r.kind === 'stage').map(r => r.stage.stageNumber), [0, 5, 9]);
 });
@@ -95,6 +95,9 @@ test('labels keep request and response distinct and preserve UTF-8 literals', ()
     assert.equal(conditionLabel(present + ' AND (' + changes + ' OR ' + predicate + ')'),
         'Pull Request URL present and (Verdict = “CHANGES_REQUESTED” or Input · City = “Київ”)');
     assert.equal(conditionLabel("EQUALS(agentResponseContext.note.value, 'AND (a, b)')"), 'Note = “AND (a, b)”');
+    const contains = "CONTAINS(agentResponseContext.report.description, 'blocker')";
+    assert.equal(conditionLabel(contains), 'Report description contains “blocker”');
+    assert.equal(normalizePredicate(contains)['@type'], 'Contains');
     assert.equal(conditionLabel('UNKNOWN(x)'), 'UNKNOWN(x)');
 });
 

@@ -87,7 +87,10 @@ Other: `html/` header/footer/popup fragments, `privacy/`, `manual/` (user docs +
   A stage's `agentOrTool` names an agent or an MCP tool the orchestrator calls itself.
 - `agent-flow.js` follows a run in the parent session's log channel. Accounts there are
   `<name>_<hash of the backend id>@comagents.com` (the hash may be negative); a tool's stage has no account of its
-  own, only the orchestrator's line `<tool> <session id> (<file>) done`, or `: <error>` instead of `done`.
+  own, only the orchestrator's line `<tool> <session id> (<file>) done`, or `: <error>` instead of `done`. The path a
+  run took comes from the orchestrator's line after each stage of a sequential scenario, `<scenario agent> <session id>
+  stage 7 (<stage session id>): route 2 holds, to stage 6` (routes numbered from 1) or `no route holds, to the end`;
+  `transition` infers it only for older logs without these lines.
 - The backend manages session membership. Logs use the parent session ID. The Q&A dialog
   uses the active stage ID and copies answers to the parent logs. A plain `channelId` link
   does not enable session controls.

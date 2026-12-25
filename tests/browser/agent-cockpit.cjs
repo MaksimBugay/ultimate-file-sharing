@@ -570,3 +570,34 @@ test('a ready bridge closes the dialog, puts Close browser bridge in place, and 
         assert.match(await page.textContent('#contextError'), /connect it first/);
         assert.equal(started.length, 1);
     });
+
+test('only the conditions that held are lit when several lead to the same place', async t => {
+    const has = name => 'EXISTS_AND_NOT_BLANK(agentResponseContext.' + name + '.value)';
+    const catalog = [{agent: 'THREE_CITIES', harnessProvider: 'COMAGENTS', scenario: scenario([
+        stage(0, 'FETCH_GLOBAL_FILE_METADATA', 1, 'ALWAYS_TRUE'),
+        {...stage(1, 'DELAY', 0, has('CITY_1')), routes: [['CITY_1', 0], ['CITY_2', 0], ['CITY_3', 2]].map(([city, target]) =>
+            ({stageNumber: target, predicate: has(city), contextMapper: '[]'}))},
+        stage(2, 'DELETE_GLOBAL_FILE', -1, has('deleted'))
+    ])}, ...agents];
+    const {page, dialog} = await trackerPage(t, catalog);
+    await page.evaluate(() => {
+        const ids = [1, 2, 3, 4, 5].map(n => 'e6a7d3d1-8d2d-40b7-9b8d-c3248c7a07a' + n);
+        const lines = [['fetch_global_file_metadata', 0, 'route 1 holds, to stage 1'], ['delay', 1, 'route 2 holds, to stage 0'],
+            ['fetch_global_file_metadata', 0, 'route 1 holds, to stage 1'], ['delay', 1, 'route 3 holds, to stage 2'],
+            ['delete_global_file', 2, 'route 1 holds, to the end']];
+        lines.forEach(([tool, number, route], i) => {
+            window.pushLog('agent-orchestrator', 10 + 2 * i, tool + ' ' + ids[i] + ' done');
+            window.pushLog('agent-orchestrator', 11 + 2 * i,
+                'three_cities session0 stage ' + number + ' (' + ids[i] + '): ' + route);
+        });
+        window.pushLog('agent-orchestrator', 30, 'three_cities session0 final response:\n{"items":[]}');
+    });
+    await dialog.locator('[data-stage="2"].passed[data-phase=done]').waitFor();
+    assert.deepEqual(await dialog.locator('.track-outcome').allTextContents(), ['No', 'No', 'Yes', 'Yes']);
+    // aside: City 1 and City 2 lead back to stage 0, City 3 and the last one to the end when they don't hold
+    const lit = await dialog.locator('.flow-across, .flow-loop').evaluateAll(edges =>
+        edges.map(edge => edge.textContent + ' ' + edge.classList.contains('passed')));
+    assert.deepEqual(lit, ['Yes false', 'Yes true', 'No false', 'No false']);
+    assert.ok(await dialog.locator('.flow-arrow').evaluateAll(arrows => arrows.every(a => a.classList.contains('passed'))),
+        'the way down to the end');
+});
