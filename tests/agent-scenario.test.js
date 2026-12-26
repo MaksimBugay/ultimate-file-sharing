@@ -98,6 +98,19 @@ test('labels keep request and response distinct and preserve UTF-8 literals', ()
     const contains = "CONTAINS(agentResponseContext.report.description, 'blocker')";
     assert.equal(conditionLabel(contains), 'Report description contains “blocker”');
     assert.equal(normalizePredicate(contains)['@type'], 'Contains');
+    const word = "EQUALS(GET_WORD(agentResponseContext.files.value, '\n', '1'), '')";
+    assert.equal(conditionLabel(word), 'Word of Files split by "\\n" after skipping 1 = “”');
+    assert.equal(conditionLabel("EQUALS('a', GET_WORD('a, b', ', ', agentRequestContext.index.value))"),
+        '“a” = Word of “a, b” split by ", " after skipping Input · Index');
+    assert.equal(conditionLabel("EQUALS(stageRequestContext.current_file.value, agentRequestContext.last.description)"),
+        'Stage input · Current File = Input · Last description');
+    assert.equal(normalizePredicate("EXISTS_AND_NOT_BLANK(stageRequestContext.files.value)").ref.side, 'STAGE_REQUEST');
+    assert.equal(conditionLabel("LESS(INCREMENT(agentResponseContext.attempt.value, '1'), '5')"), 'Attempt + 1 < “5”');
+    assert.equal(conditionLabel("EQUALS(GET_WORD('a,b', ',', INCREMENT('0', agentRequestContext.step.value)), 'b')"),
+        'Word of “a,b” split by "," after skipping 0 + Input · Step = “b”');
+    for (const broken of ["EQUALS(otherContext.a.value, 'a')", "EQUALS(INCREMENT('1'), '1')", "EQUALS(GET_WORD('a'), 'a')", "EQUALS(GET_WORD('a', ',', 0), 'a')"]) {
+        assert.equal(conditionLabel(broken), broken);
+    }
     assert.equal(conditionLabel('UNKNOWN(x)'), 'UNKNOWN(x)');
 });
 

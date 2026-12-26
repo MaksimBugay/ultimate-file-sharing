@@ -72,9 +72,11 @@ const AgentScenario = (() => {
             .replace(/\bUrl\b/g, 'URL');
     }
 
+    const sides = new Map([['agentRequestContext', 'REQUEST'], ['stageRequestContext', 'STAGE_REQUEST'],
+        ['agentResponseContext', 'RESPONSE']]);
+    const sources = {REQUEST: 'Input · ', STAGE_REQUEST: 'Stage input · '};
     function fieldLabel({side, itemName, field}) {
-        const source = side === 'REQUEST' ? 'Input · ' : '';
-        return source + displayName(itemName) + (field === 'DESCRIPTION' ? ' description' : '');
+        return (sources[side] ?? '') + displayName(itemName) + (field === 'DESCRIPTION' ? ' description' : '');
     }
 
     const operators = new Map([['Equals', '='], ['Contains', 'contains'], ['Greater', '>'], ['Less', '<']]);
@@ -92,11 +94,19 @@ const AgentScenario = (() => {
             }
             case 'Text': return '“' + node.text + '”';
             case 'Ref': return fieldLabel(node.ref);
+            case 'GetWord': return 'Word of ' + formatCondition(node.text) + ' split by ' + JSON.stringify(node.delimiter)
+                + ' after skipping ' + formatNumber(node.offset);
+            case 'Increment': return formatNumber(node.number) + ' + ' + formatNumber(node.by);
             case 'ExistsAndNotBlank': return fieldLabel(node.ref) + ' present';
             case 'AlwaysTrue': return 'Always';
             case 'Raw': return node.text;
             default: return JSON.stringify(node);
         }
+    }
+
+    // A given number goes without quotes.
+    function formatNumber(node) {
+        return node.text ?? formatCondition(node);
     }
 
     // Convert notation to the same condition tree as typed JSON. Preserve unknown notation verbatim.
@@ -116,12 +126,30 @@ const AgentScenario = (() => {
             return true;
         }
         function operand() {
+            return take('GET_WORD') ? word() : numberOrRef();
+        }
+        function numberOrRef() {
+            return take('INCREMENT') ? increment() : textOrRef();
+        }
+        function word() {
+            const text = take('(') && textOrRef();
+            const delimiter = text && take(',') && textOrRef()?.text;
+            const offset = delimiter && take(',') && numberOrRef();
+            return offset && take(')') ? {'@type': 'GetWord', text, delimiter, offset} : null;
+        }
+        function increment() {
+            const number = take('(') && textOrRef();
+            const by = number && take(',') && textOrRef();
+            return by && take(')') ? {'@type': 'Increment', number, by} : null;
+        }
+        function textOrRef() {
             const token = tokens[index++];
             if (token?.length > 1 && token.startsWith("'")) {
                 return {'@type': 'Text', text: token.slice(1, -1).replace(/\\(['\\])/g, '$1')};
             }
-            const ref = /^agent(Request|Response)Context\.([\w-]+)\.(value|description)$/.exec(token);
-            return ref && {'@type': 'Ref', ref: {side: ref[1].toUpperCase(), itemName: ref[2], field: ref[3].toUpperCase()}};
+            const [, context, itemName, field] = /^(\w+)\.([\w-]+)\.(value|description)$/.exec(token) ?? [];
+            const side = sides.get(context);
+            return side && {'@type': 'Ref', ref: {side, itemName, field: field.toUpperCase()}};
         }
         function atom() {
             if (take('(')) {
