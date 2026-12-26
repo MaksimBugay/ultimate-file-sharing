@@ -32,6 +32,7 @@
     let agentsByName = new Map();
     const sessionList = byId('sessions');
     const sessionTable = sessionList.parentElement;
+    const includeSubSessions = byId('includeSubSessions');
     const sessionTableHeader = sessionTable.querySelector('.session-table-header');
     const startDialog = byId('startDialog');
     const agentSelect = byId('agent');
@@ -107,8 +108,19 @@
         return typeof agent?.name === 'string' ? agent.name.toUpperCase() : '';
     }
 
+    // a scenario's stage that is an MCP tool, e.g. delay, has a session too, but no agent's sources
+    function isToolSession({agent}) {
+        return agent?.aiHarnessProvider === 'COMAGENTS' && !agent.sourceFolderHash;
+    }
+
     function withAgentName(session) {
-        return {...session, agent: agentName(session.agent), subSessions: (session.subSessions ?? []).map(withAgentName)};
+        const subSessions = (session.subSessions ?? []).filter(subSession => !isToolSession(subSession));
+        return {...session, agent: agentName(session.agent), subSessions: subSessions.map(withAgentName)};
+    }
+
+    // the one an agent or a scenario started, not a person
+    function isSubSession({sessionId, parentSessionId}) {
+        return Boolean(parentSessionId) && parentSessionId !== sessionId;
     }
 
     const loadAgents = AgentMetadata.cachedLoader(async () => {
@@ -211,10 +223,10 @@
         expandedRow = null;
     }
 
-    // A scenario keeps its own logs while the active stage owns the Q&A room.
+    // A scenario keeps its own logs while the active stage owns the Q&A room; a sub-session logs to its parent's.
     function expertStatus(session) {
         return {
-            sessionId: session.sessionId,
+            sessionId: session.parentSessionId ?? session.sessionId,
             qAndASessionId: session.activeSessionId ?? session.sessionId,
             waitingForExpert: !ENDED_STATES.has(session.state) && session.waitingForExpert === true
         };
@@ -236,7 +248,8 @@
     function updateProvider(row) {
         const provider = agentsByName.get(row.session.agent)?.harnessProvider;
         setProviderIcon(row.providerIcon, provider);
-        row.track.hidden = provider !== 'COMAGENTS';
+        // a nested scenario's flow is in its parent's log channel, which the tracker reads for the parent only
+        row.track.hidden = provider !== 'COMAGENTS' || isSubSession(row.session);
     }
 
     function createRow(session) {
@@ -244,6 +257,11 @@
         const toggle = node.querySelector('.toggle');
         const room = node.querySelector('.room');
         const row = {session, node, room, toggle};
+        const subSession = isSubSession(session);
+        node.classList.toggle('sub-session', subSession);
+        // a parent session and its sub-sessions stay together, whichever of them is opened
+        row.group = subSession ? rows.get(session.parentSessionId).group : document.createElement('div');
+        row.group.classList.add('session-group');
         room.id = 'room-' + session.sessionId;
         toggle.setAttribute('aria-controls', room.id);
         const agent = node.querySelector('.agent');
@@ -275,15 +293,16 @@
             collapseExpandedRow();
             if (wasExpanded) return;
 
-            if (sessionList.firstElementChild !== node) {
+            if (sessionList.firstElementChild !== row.group) {
                 const restoreFocus = document.activeElement === toggle;
-                sessionList.prepend(node);
+                sessionList.prepend(row.group);
                 if (restoreFocus) toggle.focus({preventScroll: true});
             }
             expandedRow = row;
             room.hidden = false;
             fitLogsToViewport();
-            sessionTable.scrollTop = 0;
+            // right below the header: a sub-session's row is not the first of its group
+            sessionTable.scrollTop += node.getBoundingClientRect().top - sessionTableHeader.getBoundingClientRect().bottom;
 
             room.append(createLogsFrame(row.session));
             toggle.setAttribute('aria-expanded', 'true');
@@ -296,7 +315,10 @@
         row.killSwitch = node.querySelector('.kill-switch');
         row.killSwitch.setAttribute('aria-label', `Abort ${session.agent} session ${session.sessionId}`);
         row.killSwitch.addEventListener('click', () => confirmAbort(row));
-        sessionList.append(node);
+        // only a parent session can be aborted, with all of its tree
+        row.killSwitch.hidden = subSession;
+        row.group.append(node);
+        if (!subSession) sessionList.append(row.group);
         return row;
     }
 
@@ -361,13 +383,16 @@
     }
 
     function renderCount() {
-        byId('count').textContent = String(rows.size);
-        byId('listStatus').textContent = rows.size ? '' : 'No registered sessions.';
+        const shown = [...rows.values()].filter(row => includeSubSessions.checked || !isSubSession(row.session));
+        byId('count').textContent = String(shown.length);
+        byId('listStatus').textContent = shown.length ? '' : 'No registered sessions.';
     }
 
     // requestedAt: when the list was asked for; a session started here after that isn't in it yet, so isn't ended
-    function renderSessions(parents, requestedAt) {
-        const currentSessions = new Map(parents.map(session => [session.sessionId, session]));
+    // withSubSessions: whether it was asked for with the sub-sessions; without them, it says nothing about theirs
+    function renderSessions(parents, requestedAt, withSubSessions) {
+        const currentSessions = new Map(parents.flatMap(parent => [parent, ...parent.subSessions])
+            .map(session => [session.sessionId, session]));
         for (const [id, session] of currentSessions) {
             if (!rows.has(id)) rows.set(id, createRow(session));
         }
@@ -375,7 +400,7 @@
             const session = currentSessions.get(id);
             if (session) {
                 updateRow(row, session);
-            } else if (!(row.startedAt > requestedAt)) {
+            } else if (!(row.startedAt > requestedAt) && (withSubSessions || !isSubSession(row.session))) {
                 updateRow(row, {...row.session, state: 'DONE', responseAvailable: true, waitingForExpert: false});
             }
         }
@@ -387,7 +412,7 @@
     function addStartedSession(session) {
         if (rows.has(session.sessionId)) return;
         const row = createRow(session);
-        sessionList.prepend(row.node);
+        sessionList.prepend(row.group);
         row.startedAt = Date.now();
         rows.set(session.sessionId, row);
         updateRow(row, session);
@@ -396,8 +421,8 @@
 
     let refreshing = false;
     let refreshAgain = false;
-    // afterChange: a session was just started or aborted, so a refresh already running may have read the list before
-    // it and one more follows; the periodic refresh just skips
+    // afterChange: a session was just started or aborted, or Show sub-sessions changed, so a refresh already running may
+    // have read the list before it and one more follows; the periodic refresh just skips
     async function refresh(afterChange = false) {
         if (refreshing) {
             refreshAgain ||= afterChange === true;
@@ -407,8 +432,9 @@
         void loadAgents().catch(() => {});
         try {
             const requestedAt = Date.now();
-            const data = await request('/agent-cockpit/sessions');
-            renderSessions(data.agentSessions.map(withAgentName), requestedAt);
+            const withSubSessions = includeSubSessions.checked;
+            const data = await request('/agent-cockpit/sessions?includeSubSessions=' + withSubSessions);
+            renderSessions(data.agentSessions.map(withAgentName), requestedAt, withSubSessions);
         } catch (error) {
             byId('listStatus').textContent = 'Could not refresh sessions. ' + error.message;
         } finally {
@@ -419,6 +445,13 @@
             }
         }
     }
+
+    // the rows of sub-sessions already listed are shown and hidden by the style sheet
+    includeSubSessions.addEventListener('change', () => {
+        if (!includeSubSessions.checked && expandedRow && isSubSession(expandedRow.session)) collapseExpandedRow();
+        renderCount();
+        void refresh(true);
+    });
 
     byId('actor').textContent = ACTOR_ACCOUNT_ID;
     byId('account').value = ACTOR_ACCOUNT_ID;

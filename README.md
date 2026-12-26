@@ -18,6 +18,13 @@ itself and **Close browser bridge** takes its place, which stops the bridge (a s
 agent that uses your browser asks for `browser_bridge_device_id`: the cockpit fills it in itself with the ready bridge's
 device id (masked and read-only; the eye shows it), and the agent can't start while the bridge isn't ready.
 
+### Sub-sessions
+
+The list shows the sessions a person started, refreshed every 10 seconds. Tick **Show sub-sessions** beside its title
+to see the ones agents and scenarios started too, below their parent session; the list is refreshed at once. The tools
+a scenario calls itself, e.g. a delay, are left out. A sub-session opens its parent's logs, and only its parent can be
+aborted, with all of its sub-sessions.
+
 ### Explore an agent
 
 Choose **Start agent session**, select an agent, then click the info button beside

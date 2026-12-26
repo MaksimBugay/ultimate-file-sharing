@@ -79,6 +79,9 @@ Other: `html/` header/footer/popup fragments, `privacy/`, `manual/` (user docs +
 - The cockpit reads sessions from `http://localhost:8088` and embeds the logs from
   `https://secure.fileshare.ovh/chat-room.html`. Use `deploy-agent-cockpit.sh` for coordinated
   releases of both pages, their scripts, styles and provider icons.
+- **Show sub-sessions** (`#includeSubSessions`) sets `?includeSubSessions=` of every `/agent-cockpit/sessions`
+  request, the periodic one too. Sub-session rows stay in `rows` while it is off, hidden by the style sheet and
+  not updated. MCP tool sessions (`COMAGENTS` without a `sourceFolderHash`) are never listed.
 - `agent-metadata.js` shares a one-minute cache of successful `/agent-cockpit/agents` responses
   and decodes Base64 UTF-8 JSON for `requestSchema` and `scenario`. The `description` is plain text.
 - `agent-scenario.js` builds the graph for `COMAGENTS` agents. It normalizes text and typed

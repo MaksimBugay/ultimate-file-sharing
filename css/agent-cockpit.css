@@ -8,6 +8,9 @@ body { justify-content: flex-start; height: 100dvh; min-height: 0; }
 .sessions-heading { margin: 24px 0 14px; }
 .sessions-heading h2 { font-size: 1.15rem; }
 #count { font-variant-numeric: tabular-nums; color: #afc0d2; }
+.include-sub-sessions { display: inline-flex; align-items: center; gap: 8px; margin-left: 14px; font-size: .86rem; cursor: pointer; }
+.include-sub-sessions input { width: 16px; height: 16px; margin: 0; accent-color: #57acff; cursor: pointer; }
+section:has(#includeSubSessions:not(:checked)) .sub-session { display: none; }
 .session-table {
     flex: auto;
     min-height: 0;
@@ -16,11 +19,14 @@ body { justify-content: flex-start; height: 100dvh; min-height: 0; }
     scrollbar-gutter: stable;
 }
 .session-table:not(:has(.session)) { display: none; }
-#sessions { --room-height: 60dvh; display: grid; gap: 6px; }
+#sessions { --room-height: 60dvh; }
+#sessions, .session-group { display: grid; gap: 6px; }
 .session-table-header, .session { min-width: 1250px; }
 .session-table:has(.track-flow:not([hidden])) { --tracker-width: 58px; }
 .session-table:has(.track-flow:not([hidden])) :is(.session-table-header, .session) { min-width: 1318px; }
 .session { border: 1px solid #314664; background: #142237; border-radius: 14px; }
+.sub-session { border-left: 3px solid #57acff; background: #101b2d; }
+.sub-session .agent::before { content: '↳ '; color: #83aef2; }
 .session-table-header, .row {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 172px var(--tracker-width, ) 72px;
@@ -123,6 +129,7 @@ time, code, small, #infoSession, #listStatus { color: #afc0d2; font-size: .79rem
     background: #101c2d;
     cursor: pointer;
 }
+.kill-switch[hidden] { display: none; }
 .kill-switch svg { width: 64px; height: 64px; overflow: visible; fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .kill-switch-plate { fill: url(#switchPlate); stroke: #4d0a11; stroke-width: .8; }
 .kill-switch-bolts { stroke: #3a070c; stroke-width: 1.9; }

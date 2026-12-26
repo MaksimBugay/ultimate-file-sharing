@@ -606,3 +606,89 @@ test('only the conditions that held are lit when several lead to the same place'
         await checkGeometry(dialog.locator('.flow-graph'));
     }
 });
+
+test('Show sub-sessions lists them below their parent, now and on every refresh', async t => {
+    const browser = await chromium.launch({channel: 'chrome'});
+    t.after(() => browser.close());
+    const page = await browser.newPage({viewport: {width: 1440, height: 800}});
+    page.setDefaultTimeout(5000);
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const session = (sessionId, parentSessionId, name, harness, state, more) => ({
+        sessionId, parentSessionId, agent: {name, aiHarnessProvider: harness, sourceFolderHash: 'hash'}, state,
+        agentContext: {items: []}, createdAt: 1_798_289_472_181, responseAvailable: false, waitingForExpert: false,
+        activeSessionId: sessionId, subSessions: [], ...more
+    });
+    let subSessions = [
+        session('runner-1', 'scenario', 'integration_test_runner', 'CLAUDE_CODE', 'ARCHIVED'),
+        session('nested', 'scenario', 'nested_scenario', 'COMAGENTS', 'RUNNING'),
+        session('delay-1', 'scenario', 'delay', 'COMAGENTS', 'RUNNING',
+            {agent: {name: 'delay', aiHarnessProvider: 'COMAGENTS'}})
+    ];
+    const asked = [];
+    await page.clock.install();
+    await page.route('http://localhost:8088/**', route => {
+        const url = new URL(route.request().url());
+        const headers = {'Access-Control-Allow-Origin': '*'};
+        if (url.pathname.endsWith('/agents')) return route.fulfill({json: {agents: wire(agents)}, headers});
+        const included = url.searchParams.get('includeSubSessions');
+        asked.push(included);
+        return route.fulfill({headers, json: {agentSessions: [
+            session('scenario', 'scenario', 'software_factory', 'COMAGENTS', 'RUNNING',
+                {subSessions: included === 'true' ? subSessions : []}),
+            session('single', 'single', 'feature_developer', 'CLAUDE_CODE', 'RUNNING')
+        ]}});
+    });
+    await page.route('https://secure.fileshare.ovh/chat-room.html**',
+        route => route.fulfill({contentType: 'text/html', body: ''}));
+    await fakePushca(page);
+    await page.goto(pathToFileURL(require.resolve('../../agent-cockpit.html')).href);
+    const ids = () => page.locator('.session:visible .session-id').allTextContents();
+    // the list the action has the page ask for, answered and shown
+    const refreshedBy = async action => {
+        const answer = page.waitForResponse(response => response.url().includes('/agent-cockpit/sessions'));
+        await action();
+        await (await answer).finished();
+        await page.evaluate(() => new Promise(requestAnimationFrame));
+    };
+    const periodicRefresh = () => refreshedBy(() => page.clock.fastForward(10_000));
+    await page.locator('.session').nth(1).waitFor();
+    assert.deepEqual(await ids(), ['scenario', 'single']);
+    assert.deepEqual([...new Set(asked)], ['false']);
+
+    await page.getByLabel('Show sub-sessions').check();
+    await page.locator('.sub-session').nth(1).waitFor();
+    assert.equal(asked.at(-1), 'true');
+    assert.deepEqual(await ids(), ['scenario', 'runner-1', 'nested', 'single']);
+    assert.equal(await page.textContent('#count'), '4');
+    assert.equal(await page.locator('.sub-session :is(.kill-switch, .track-flow):visible').count(), 0);
+    assert.equal(await page.locator('.kill-switch:visible').count(), 2);
+
+    // a sub-session's row opens right below the header, with its parent's logs
+    const runner = page.locator('.session', {hasText: 'runner-1'});
+    await runner.locator('.toggle').click();
+    const logs = new URL(await runner.locator('iframe').getAttribute('src'));
+    assert.equal(logs.searchParams.get('comagentsSessionId'), 'scenario');
+    assert.equal(logs.searchParams.get('qAndASessionId'), 'runner-1');
+    const gap = await runner.evaluate(row => row.getBoundingClientRect().top
+        - document.querySelector('.session-table-header').getBoundingClientRect().bottom);
+    assert.ok(Math.abs(gap) <= 1, 'gap ' + gap);
+
+    // one that is gone from the list has ended
+    subSessions = subSessions.slice(1);
+    await periodicRefresh();
+    assert.equal(asked.at(-1), 'true');
+    assert.equal(await runner.locator('.state').getAttribute('data-state'), 'DONE');
+
+    await refreshedBy(() => page.getByLabel('Show sub-sessions').uncheck());
+    assert.equal(asked.at(-1), 'false');
+    assert.deepEqual(await ids(), ['scenario', 'single']);
+    assert.equal(await page.locator('.room:visible').count(), 0);
+    assert.equal(await page.textContent('#count'), '2');
+    await periodicRefresh();
+    assert.deepEqual(asked.slice(-2), ['false', 'false']);
+    // hidden, not ended: the list without sub-sessions says nothing about them
+    const nested = page.locator('.session', {hasText: 'nested'});
+    assert.equal(await nested.locator('.state').getAttribute('data-state'), 'RUNNING');
+    assert.deepEqual(errors, []);
+});
